@@ -1015,12 +1015,17 @@ class Emisor:
         """Ya con el canal libre: el texto en tramos de hasta anuncio_max_seg, como _url.
         Entre tramos espera a que el nodo suelte el PTT y el canal quede libre (así el TOT vuelve a empezar)."""
         try:
-            partes, aviso = tramos(it["texto"], cfg, it.get("voz"))
+            # el silencio del principio (retardo del PTT) cuenta para el TOT: cada tramo cabe con todo y él
+            partes, aviso = tramos(it["texto"], cfg, it.get("voz"), max(10, max_seg(cfg) - _lead(cfg)))
         except Exception as e:
             _anotar(a, "error", "No pude generar la voz: {}".format(e))
             return
+        leads = []
         try:
             for i, (wav, dur) in enumerate(partes):
+                wav, dur, lead = con_silencio(wav, cfg)
+                if lead:
+                    leads.append(lead)
                 if i and not self._esperar_libre(be, cfg):
                     _anotar(a, "saltado", "Salieron {} de {} tramos: el canal se ocupó".format(i, len(partes)))
                     return
@@ -1036,7 +1041,7 @@ class Emisor:
                     (" · {} tramos".format(len(partes)) if len(partes) > 1 else "") + (" · " + aviso if aviso else ""))
             _ya_salio(it)
         finally:
-            for wav, _d in partes:
+            for wav in [w for w, _d in partes] + leads:
                 threading.Timer(30, paths.rm, (wav,)).start()
 
     def _esperar_libre(self, be, cfg):
