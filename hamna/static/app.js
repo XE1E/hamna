@@ -1415,6 +1415,7 @@ async function loadBotSt() {
 }
 async function loadAjustes() {
   S.cfg = await api("api/ajustes");
+  api("api/fuente-avisos/estado").then((i) => { $("#avisosEstado").textContent = i.ultimo ? LG(`Última revisión: ${i.ultimo} · ${i.resultado}`, `Last check: ${i.ultimo} · ${i.resultado}`) : ""; }).catch(() => {});
   const info = await getInfo();
   const f = $("#setForm");
   for (const el of f.elements) {
@@ -1498,6 +1499,19 @@ $("#btnElevenVoices").onclick = async () => {
 };
 $("#setForm").addEventListener("input", (e) => { if (/_key$|azure_region/.test(e.target.name || "")) ttsFallbackHint(); });
 $("#setForm").addEventListener("change", syncSetVis);
+/* Fuente de avisos: «Probar la fuente» baja la lista y dice qué haría, sin transmitir */
+$("#btnAvisosProbar").onclick = async () => {
+  const url = $("#setForm").avisos_url.value.trim(), out = $("#avisosProbado");
+  if (!url) return toast(LG("Escribe la dirección de la lista", "Type the list's address"), true);
+  out.textContent = LG("Probando…", "Testing…");
+  try {
+    const r = await api("api/fuente-avisos/probar", { method: "POST", json: { url } });
+    const fila = (a) => `<li><b translate="no">${esc(a.id)}</b> · ${LG("vence", "expires")} ${esc(a.vence)} · ${a.destino === "red" ? "RF + Net" : "RF"} · ${a.veces} ${LG(a.veces === 1 ? "vez" : "veces", a.veces === 1 ? "time" : "times")}${a.veces > 1 ? ` ${LG("cada", "every")} ${a.cada_min} min` : ""}${a.dichos ? ` · ${LG("ya dicho", "already said")} ${a.dichos}` : ""}<br><span translate="no">${esc(a.texto)}</span></li>`;
+    out.innerHTML = `<p>${r.estado === "error" ? "⚠ " : "✓ "}${esc(r.nota)}</p>` +
+      (r.avisos.length ? `<ul>${r.avisos.map(fila).join("")}</ul>` : "") +
+      (r.descartados.length ? `<p>${LG("Descartados", "Discarded")}: ${r.descartados.map((m) => esc((m.id || "#" + m.n) + " (" + m.motivo + ")")).join(", ")}</p>` : "");
+  } catch (err) { out.textContent = "⚠ " + err.message; }
+};
 $("#setForm").onsubmit = async (e) => {
   e.preventDefault();
   const f = e.target, data = {};
