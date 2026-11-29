@@ -906,8 +906,10 @@ class Emisor:
         if not wav or not wav.is_file():
             _anotar(a, "error", "Falta el audio del anuncio; edítalo y guárdalo otra vez")
             return
-        wav, dur, lead = con_silencio(wav, cfg)
+        lead = None
         try:
+            # dentro del try: si el WAV viniera dañado, el temporal se borra igual
+            wav, dur, lead = con_silencio(wav, cfg)
             with self.lock:
                 self.actual.update(estado="al_aire", desde=time.time(), dur=dur)
             log.info("Anuncio «%s» al aire (%s, %.1f s, %s)", a["nombre"], be.name, dur, motivo)
@@ -986,8 +988,9 @@ class Emisor:
             paths.rm(wav)
             _anotar(a, "error", "No pude preparar el audio: {}".format(e))
             return
-        aire, dur, lead = con_silencio(wav, cfg)
+        lead = None
         try:
+            aire, dur, lead = con_silencio(wav, cfg)
             with self.lock:
                 self.actual.update(estado="al_aire", desde=time.time(), dur=dur)
             log.info("«%s» al aire (%s, %.1f s, %s)", it["nombre"], be.name, dur, motivo)
