@@ -342,8 +342,9 @@ def make(cfg):
     if kind == "auto":
         kind = detect()
     if kind == "asl":
-        return ASLBackend(cfg.get("node") or detect_asl_node(),
-                          cfg.get("asl_mode", "localplay"), cfg.get("asl_flush_cmd", ""))
+        # Un nodo sin radio propio solo se oye por sus enlaces: localplay no llegaría a ningún lado
+        modo = "playback" if cfg.get("sin_rf") else cfg.get("asl_mode", "localplay")
+        return ASLBackend(cfg.get("node") or detect_asl_node(), modo, cfg.get("asl_flush_cmd", ""))
     if kind == "irlp":
         return IRLPBackend(cfg.get("irlp_env", "/home/irlp/custom/environment"),
                            cfg.get("irlp_key_cmd", "key"), cfg.get("irlp_unkey_cmd", "unkey"),

@@ -880,6 +880,8 @@ class Emisor:
             return
         destino = destino if destino in ("local", "red") else a["destino"]
         cfg = settings.load()
+        if cfg.get("sin_rf"):
+            destino = "red"                 # sin radio propio, «solo RF» no se oiría en ningún lado
         be = _backend(cfg, destino)
         if be.name == "asl" and not be.node:
             _anotar(a, "error", "Falta el número de nodo (Ajustes → Nodo)")
@@ -969,6 +971,8 @@ class Emisor:
         """Un audio de la biblioteca: ya hecho (wav) o un texto con variables que se dice al momento."""
         a = {"id": 0, "nombre": it["nombre"]}
         cfg = settings.load()
+        if cfg.get("sin_rf"):
+            destino = "red"
         be = _backend(cfg, destino)
         if be.name == "asl" and not be.node:
             _anotar(a, "error", "Falta el número de nodo (Ajustes → Nodo)")

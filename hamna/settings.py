@@ -10,6 +10,7 @@ DEFAULTS = {
     "backend": "auto",          # auto | asl | irlp | simulado
     "node": "",                 # número de nodo ASL o stationid IRLP
     "asl_mode": "localplay",    # localplay (solo el nodo) | playback (nodo + enlazados)
+    "sin_rf": False,            # el nodo no tiene radio propio: todo sale por la red (playback), sea cual sea el destino
     # Cortar el audio al pulsar Detener/Siguiente: COP 24 vacía la cola de
     # telemetría de app_rpt (probado en HamVOIP). {nodo} = número de nodo.
     "asl_flush_cmd": "rpt cmd {nodo} cop 24 0",

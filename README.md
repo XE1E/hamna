@@ -242,6 +242,7 @@ A net at "9 pm Chicago time" is 9 pm here in winter and 8 pm in summer. Instead 
 
 - `localplay`: only this node's transmitter.
 - `playback`: this node **and all linked nodes**.
+- **This node has no radio of its own**: for a node that is only heard through its links (a hub or a studio node). Everything goes out with `playback` (events, announcements and «Transmit now»), whatever the mode or destination says, and «RF only» is no longer offered.
 
 **IRLP playback mode** (Settings → Node):
 
@@ -768,6 +769,7 @@ Una net «a las 9 pm de Chicago» es a las 9 pm aquí en invierno y a las 8 pm e
 
 - `localplay`: solo el transmisor de este nodo.
 - `playback`: este nodo **y todos los nodos enlazados**.
+- **Este nodo no tiene radio propio**: para un nodo que solo se oye por sus enlaces (un hub o un nodo de estudio). Todo sale con `playback` (eventos, anuncios y «Transmitir ahora»), diga lo que diga el modo o el destino, y ya no se ofrece «solo RF».
 
 **Modo de reproducción en IRLP** (Ajustes → Nodo):
 

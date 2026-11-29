@@ -4129,13 +4129,15 @@ $("#btnNewAnuncio").onclick = () => anuncioEditor(null);
 /* «Transmitir ahora»: por dónde sale esta vez (marcado el destino de siempre del anuncio) */
 function anElegirVia(a) {
   return new Promise((res) => {
-    const red = a.destino === "red";
+    const sinRf = !!(S.cfg && S.cfg.sin_rf);
+    const red = sinRf || a.destino === "red";
     openModal(LG("Transmitir ahora", "Transmit now"), `<p translate="no"><b>📢 ${esc(a.nombre)}</b></p>
       <p class="muted">${LG("¿Por dónde sale esta vez? Si alguien está hablando, espera a que se libere el canal.", "Where should it go out this time? If someone is talking, it waits for the channel to clear.")}</p>
       <div class="an-elegir">
-        <button type="button" class="btn ${red ? "" : "primary"}" data-via="local"><span class="via rf on">📻 RF</span> ${LG("Solo este nodo", "This node only")}</button>
+        ${sinRf ? "" : `<button type="button" class="btn ${red ? "" : "primary"}" data-via="local"><span class="via rf on">📻 RF</span> ${LG("Solo este nodo", "This node only")}</button>`}
         <button type="button" class="btn ${red ? "primary" : ""}" data-via="red"><span class="via rf on">📻 RF</span><span class="via net on">🌐 Net</span> ${LG("Este nodo y los enlazados", "This node and the linked ones")}</button>
       </div>
+      ${sinRf ? `<p class="muted">ⓘ ${LG("Este nodo no tiene radio propio (Ajustes → Nodo): sale por la red.", "This node has no radio of its own (Settings → Node): it goes out over the network.")}</p>` : ""}
       <div class="modal-actions"><button type="button" class="btn" id="anViaNo">${LG("Cancelar", "Cancel")}</button></div>`);
     $("#modalBody").onclick = (e) => {
       const b = e.target.closest("[data-via]"), no = e.target.closest("#anViaNo");
@@ -4442,7 +4444,7 @@ $("#setForm").anuncio_max_seg.addEventListener("input", anTotAviso);
 function anuncioEditor(a, base) {
   const d = S.an, nuevo = !a;
   a = a || { nombre: "", tipo: d.voz.lista ? "tts" : "audio", texto: "", dias: "0123456", modo: "horas", horas: [{ h: "09:00", red: false }], antes: [15, 5], evento_id: 0, cada_min: 60,
-    desde_h: "08:00", hasta_h: "22:00", una_vez: "", vig_desde: "", vig_hasta: "", destino: "local", activo: true };
+    desde_h: "08:00", hasta_h: "22:00", una_vez: "", vig_desde: "", vig_hasta: "", destino: S.cfg && S.cfg.sin_rf ? "red" : "local", activo: true };
   if (base) Object.assign(a, { nombre: base.nombre, tipo: base.tipo, texto: base.texto || "", voz: base.voz || "",
     archivo_nombre: base.archivo_nombre || "", duracion: base.duracion || 0 });
   const ed = { tipo: a.tipo, horas: a.horas.map((x) => ({ h: x.h, red: !!x.red })), antes: (a.antes || []).slice(), archivo: null, archivoNombre: a.archivo_nombre || "", dur: a.duracion || 0 };
@@ -4510,8 +4512,9 @@ function anuncioEditor(a, base) {
         <div class="row gap wrap">${LG("desde", "from")} <input type="date" name="vig_desde" value="${esc(a.vig_desde)}"> ${LG("hasta", "to")} <input type="date" name="vig_hasta" value="${esc(a.vig_hasta)}"></div></details>
     </div>
     <div class="an-sec"><b>${LG("Dónde", "Where")}</b>
-      <label class="check"><input type="radio" name="destino" value="local" ${a.destino !== "red" ? "checked" : ""}> <span class="via rf on">📻 RF</span> ${LG("Solo este nodo (el radio local)", "This node only (the local radio)")}</label>
+      <label class="check"><input type="radio" name="destino" value="local" ${a.destino !== "red" ? "checked" : ""} ${S.cfg && S.cfg.sin_rf ? "disabled" : ""}> <span class="via rf on">📻 RF</span> ${LG("Solo este nodo (el radio local)", "This node only (the local radio)")}</label>
       <label class="check"><input type="radio" name="destino" value="red" ${a.destino === "red" ? "checked" : ""}> <span class="via rf on">📻 RF</span><span class="via net on">🌐 Net</span> ${LG("Este nodo y los nodos enlazados", "This node and the linked nodes")}</label>
+      ${S.cfg && S.cfg.sin_rf ? `<small class="muted">ⓘ ${LG("Este nodo no tiene radio propio (Ajustes → Nodo): siempre sale por la red.", "This node has no radio of its own (Settings → Node): it always goes out over the network.")}</small>` : ""}
       <small class="muted hidden" id="anRedAviso">⚠ ${LG("Se oye en todos los nodos conectados en ese momento.", "It's heard on every node connected at that moment.")}</small>
       <small class="muted an-hint" id="anDondeNota" data-ver="horas">ⓘ ${LG("En «A estas horas» esto pone todas las horas igual; después cambia arriba la que deba ser distinta. También es lo que se marca primero en «Transmitir ahora».", "In «At these times» this sets every time the same; then change above the one that should be different. It's also what's preselected in «Transmit now».")}</small>
     </div>

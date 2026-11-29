@@ -258,6 +258,8 @@
       "Used by Stop, Pause and Next to release PTT mid-playback. Empty = the current chunk finishes on its own.",
     "Modo de reproducción en ASL": "ASL playback mode",
     "localplay — solo el transmisor de este nodo": "localplay — this node's transmitter only",
+    "📡 Este nodo no tiene radio propio: solo sale enlazado a otros nodos": "📡 This node has no radio of its own: it only goes out linked to other nodes",
+    "Así todo sale por la red (playback): eventos, anuncios y «Transmitir ahora». Con «solo RF» un nodo así no se oye en ningún lado.": "Then everything goes out over the network (playback): events, announcements and «Transmit now». With «RF only» a node like this isn't heard anywhere.",
     "playback — este nodo y todos los enlazados": "playback — this node and every linked node",
     "Modo de reproducción en IRLP": "IRLP playback mode",
     "Radio + red — este nodo y el reflector o nodo conectado": "Radio + network — this node and the connected reflector or node",

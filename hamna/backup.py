@@ -43,7 +43,7 @@ LOGO_RE = re.compile(r"^logo_[A-Za-z0-9]+\.(png|jpg|webp|gif)$")
 CARPETAS = ("sonidos", "audios", "fotos", "anuncios", "biblioteca")
 # Ajustes que describen a ESTE nodo; se conservan al restaurar un respaldo
 # de otro nodo si así se pide. secret_key nunca se toma del respaldo.
-NODE_KEYS = {"backend", "node", "asl_mode", "asl_flush_cmd", "station_name", "logo_file"}
+NODE_KEYS = {"backend", "node", "asl_mode", "sin_rf", "asl_flush_cmd", "station_name", "logo_file"}
 GUARDAR = 2           # copias "antes-de-restaurar-*" que se conservan
 # Claves que no van en un respaldo «sin claves» (al restaurarlo se conservan las del nodo).
 # secret_key no va nunca: no se usa al restaurar.
