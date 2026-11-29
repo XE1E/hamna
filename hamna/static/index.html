@@ -417,12 +417,12 @@
               <label>Archivo de certificados<input name="url_cafile" placeholder="/etc/ssl/certs/ca-certificates.crt" spellcheck="false" autocapitalize="off"><small>Solo si el equipo es viejo y no reconoce el certificado del servidor. Vacío = el del sistema.</small></label>
             </details>
             <details class="an-urlaj" id="avisosBox"><summary>Fuente de avisos (opcional)</summary>
-              <p class="muted">Una dirección con una lista de avisos cortos en JSON (clima espacial, satélites, aperturas…). HAMNA la revisa sola y dice cada aviso nuevo por la cola de los anuncios: espera a que el canal esté libre y nunca interrumpe un evento. Lo ya dicho no se repite (salvo lo que pida el aviso) y pasado «vence» ya no sale.</p>
+              <p class="muted">Una dirección con una lista de avisos cortos en JSON (clima espacial, satélites, aperturas…). HAMNA la revisa sola y dice cada aviso nuevo por la cola de los anuncios: espera a que el canal esté libre, nunca interrumpe un evento y un aviso largo sale en tramos que caben en el TOT. Lo ya dicho no se repite (salvo lo que pida el aviso) y pasado «vence» ya no sale.</p>
               <label class="check"><input type="checkbox" name="avisos_on"> 📣 Revisar la fuente de avisos</label>
               <label>Dirección de la lista<input name="avisos_url" placeholder="https://ejemplo.net/avisos.json" spellcheck="false" autocapitalize="off"><small>Solo https. Valen los mismos dominios permitidos y el archivo de certificados de arriba.</small></label>
               <div class="grid2">
                 <label>Revisar cada<select name="avisos_cada_min"><option value="1">1 min</option><option value="2">2 min</option><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option><option value="30">30 min</option><option value="60">60 min</option></select></label>
-                <label>Si el aviso no dice dónde<select name="avisos_destino"><option value="red">📻 RF + 🌐 Net — este nodo y los enlazados</option><option value="local">📻 RF — solo este nodo</option></select></label>
+                <label>Hasta dónde llegan los avisos<select name="avisos_destino"><option value="red">📻 RF + 🌐 Net — este nodo y los enlazados (un aviso puede pedir solo RF)</option><option value="local">📻 RF — solo este nodo, aunque el aviso pida la red</option></select></label>
               </div>
               <div class="row gap"><button type="button" class="btn" id="btnAvisosProbar">Probar la fuente</button><small class="muted" id="avisosEstado"></small></div>
               <div id="avisosProbado" class="muted"></div>

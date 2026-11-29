@@ -2015,8 +2015,6 @@ def ajustes_save(req):
     if upd.get("backend") not in (None, "auto", "asl", "irlp", "simulado"):
         raise ValueError("Tipo de nodo inválido")
     if upd.get("avisos_url"):
-        if req.user["rol"] != "admin":
-            raise HTTPError(403, "Solo un administrador pone la dirección de la fuente de avisos")
         from . import textourl
         upd["avisos_url"] = textourl.validar(upd["avisos_url"])
     if "avisos_cada_min" in upd and not 1 <= upd["avisos_cada_min"] <= 60:

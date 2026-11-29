@@ -8,7 +8,8 @@ versión 1):
    "avisos": [{"id": "R3-2026-11-27T1405Z",            único; un aviso nuevo es un id que no se ha dicho
                "texto": "Aviso de clima espacial…",     lo que se dice (pasa por el diccionario de pronunciación)
                "vence": "2026-11-27T15:05:00Z",         UTC; pasado vence ya no sale
-               "destino": "red",                        red (nodo y enlazados) | local (solo el radio); opcional
+               "destino": "red",                        red (nodo y enlazados) | local (solo el radio); opcional.
+                                                        Manda el ajuste de aquí: si está en local, todo sale local
                "repetir": {"veces": 2, "cada_min": 60}  opcional: cuántas veces y cada cuánto (de fábrica, una vez)
              }]}
 
@@ -16,8 +17,11 @@ Una lista vacía (o un 204) es lo normal: no hay nada que decir. Campos de más 
 
 HAMNA consulta la dirección cada `avisos_cada_min` minutos (en un hilo aparte: una dirección lenta nunca retrasa
 los eventos ni los anuncios). Cada aviso que toca se manda a la cola de los anuncios (anuncios.emisor), así que
-espera a que el canal quede libre y nunca interrumpe un evento. Lo ya dicho se guarda en avisos_estado.json, en la
-carpeta de datos: sobrevive un reinicio y se olvida cuando el aviso vence.
+espera a que el canal quede libre y nunca interrumpe un evento. Un aviso largo se dice en tramos que caben en el
+TOT (anuncios.tramos, como el texto desde una dirección). Un aviso cuenta como dicho cuando de veras salió al aire
+(no al entrar a la cola): si se saltó por canal ocupado o HAMNA se reinició con él en cola, sale en la siguiente
+vuelta. Lo ya dicho se guarda en avisos_estado.json, en la carpeta de datos: sobrevive un reinicio y se olvida cuando
+el aviso vence.
 
 Seguridad: la misma que el texto desde una dirección (textourl.bajar_json): solo https, sin direcciones de la red
 local, los dominios permitidos de Ajustes → Voz, 10 s y 64 KB. Solo un administrador pone la dirección.
@@ -39,6 +43,7 @@ TEXTO_MAX = 2000
 ID_MAX = 120
 
 _lock = threading.Lock()
+_lock_estado = threading.Lock()     # avisos_estado.json: lo tocan el hilo de los avisos y el de los anuncios
 _info = {"ultimo": "", "resultado": "", "avisos": 0, "vigentes": 0}
 _hilo = {"t": None, "ultima": 0.0}
 
@@ -80,7 +85,8 @@ def revisar_lista(datos, cfg, ahora=None):
     ahora = ahora or dt.datetime.utcnow()
     if not isinstance(datos, dict) or not isinstance(datos.get("avisos"), list):
         raise RuntimeError("No es una fuente de avisos: falta la lista «avisos»")
-    destino_def = cfg.get("avisos_destino") if cfg.get("avisos_destino") in ("local", "red") else "red"
+    # El ajuste de aquí es el tope: el servidor puede pedir «local», pero no subir a «red» si aquí está en «local»
+    solo_local = cfg.get("avisos_destino") == "local"
     buenos, malos = [], []
     for i, a in enumerate(datos["avisos"][:50], 1):
         if not isinstance(a, dict):
@@ -98,23 +104,35 @@ def revisar_lista(datos, cfg, ahora=None):
             continue
         rep = a.get("repetir") if isinstance(a.get("repetir"), dict) else {}
         buenos.append({"id": aid, "texto": texto, "vence": vence,
-                       "destino": a.get("destino") if a.get("destino") in ("local", "red") else destino_def,
+                       "destino": "local" if solo_local or a.get("destino") == "local" else "red",
                        "veces": _entero(rep.get("veces"), 1, 1, VECES_MAX),
                        "cada_min": _entero(rep.get("cada_min"), 30, 1, 1440)})
     return buenos, malos
 
 
-def _decir(a, cfg):
-    """Manda el aviso a la cola de los anuncios. True si entró."""
+def _marcar(aid, vence):
+    """El aviso ya salió al aire: una vez más."""
+    with _lock_estado:
+        estado = _cargar_estado()
+        e = estado.get(aid) or {"veces": 0}
+        estado[aid] = {"veces": e.get("veces", 0) + 1, "ultimo": time.time(), "vence": vence}
+        _guardar_estado(estado)
+    log.info("Fuente de avisos: «%s» al aire (%d)", aid, estado[aid]["veces"])
+
+
+def _decir(a, cfg, listo):
+    """Manda el aviso a la cola de los anuncios, en tramos si es largo; `listo` se llama cuando salió al aire.
+    True si entró a la cola (False si ya estaba en ella)."""
     from . import anuncios
     destino = "red" if cfg.get("sin_rf") else a["destino"]
     anuncios.emisor.start()
     return anuncios.emisor.encolar_audio({"clave": "aviso:" + a["id"], "nombre": "Aviso · " + a["id"][:60],
-                                          "texto": a["texto"], "voz": None}, "aviso", destino)
+                                          "texto": a["texto"], "voz": None, "tramos": True, "al_aire": listo},
+                                         "aviso", destino)
 
 
 def revisar(cfg=None, ahora=None, decir=_decir):
-    """Una vuelta: baja la lista y manda a la cola lo que toca. Devuelve cuántos avisos salieron a la cola."""
+    """Una vuelta: baja la lista y manda a la cola lo que toca. Devuelve cuántos avisos entraron a la cola."""
     cfg = cfg or settings.load()
     ahora = ahora or dt.datetime.utcnow()
     url = (cfg.get("avisos_url") or "").strip()
@@ -131,22 +149,22 @@ def revisar(cfg=None, ahora=None, decir=_decir):
     buenos, malos = revisar_lista(datos, cfg, ahora)
     for m in malos:
         log.info("Fuente de avisos: descarto el aviso %s (%s)", m.get("id") or m["n"], m["motivo"])
-    estado = _cargar_estado()
+    with _lock_estado:
+        estado = _cargar_estado()
+        # Se olvida lo que ya venció (con una hora de margen)
+        limite = (ahora - dt.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        estado = {k: v for k, v in estado.items() if (v.get("vence") or "") > limite}
+        _guardar_estado(estado)
     ts = time.time()
     salieron = 0
     for a in buenos:
         e = estado.get(a["id"]) or {"veces": 0, "ultimo": 0}
         if e["veces"] >= a["veces"] or (e["veces"] and ts - e["ultimo"] < a["cada_min"] * 60):
             continue
-        if decir(a, cfg):
-            e = {"veces": e["veces"] + 1, "ultimo": ts, "vence": a["vence"].strftime("%Y-%m-%dT%H:%M:%SZ")}
-            estado[a["id"]] = e
+        vence = a["vence"].strftime("%Y-%m-%dT%H:%M:%SZ")
+        if decir(a, cfg, lambda aid=a["id"], vence=vence: _marcar(aid, vence)):
             salieron += 1
-            log.info("Fuente de avisos: «%s» a la cola (%d de %d)", a["id"], e["veces"], a["veces"])
-    # Se olvida lo que ya venció (con una hora de margen)
-    limite = (ahora - dt.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    estado = {k: v for k, v in estado.items() if (v.get("vence") or "") > limite}
-    _guardar_estado(estado)
+            log.info("Fuente de avisos: «%s» a la cola (ya dicho %d de %d)", a["id"], e["veces"], a["veces"])
     with _lock:
         _info.update(ultimo=hora, avisos=salieron, vigentes=len(buenos),
                      resultado="ok · {} vigente{}{}".format(len(buenos), "" if len(buenos) == 1 else "s",
