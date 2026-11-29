@@ -656,6 +656,35 @@ def _unir(wavs, out):
     return audio.wav_duration(out)
 
 
+def _lead(cfg):
+    """Segundos de silencio antes del audio: el mismo «retardo del PTT» (ptt_on_delay) que ya usan los eventos."""
+    try:
+        return max(0.0, float(cfg.get("ptt_on_delay", 0) or 0))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def con_silencio(wav, cfg):
+    """El WAV con `ptt_on_delay` s de silencio al principio, como los tramos de un evento (engine.py, build_segment).
+    En un sistema enlazado cada nodo tarda en abrir; sin ese colchón, después de 2 o 3 brincos se pierde el principio
+    del anuncio. Devuelve (wav, duración, temporal); `temporal` es el archivo nuevo que hay que borrar, o None."""
+    lead = _lead(cfg)
+    if lead <= 0:
+        return wav, audio.wav_duration(wav), None
+    import wave
+    out = paths.tmp_dir() / "an_lead_{}.wav".format(uuid.uuid4().hex[:8])
+    with wave.open(str(wav), "rb") as r:
+        ch, sw, fr = r.getnchannels(), r.getsampwidth(), r.getframerate()
+        datos = r.readframes(r.getnframes())
+    with wave.open(str(out), "wb") as w:
+        w.setnchannels(ch)
+        w.setsampwidth(sw)
+        w.setframerate(fr)
+        w.writeframes(b"\x00" * (sw * ch * int(fr * lead)))
+        w.writeframes(datos)
+    return out, audio.wav_duration(out), out
+
+
 def tramos(texto, cfg, voz, tope=None):
     """Voz del texto en tramos de hasta *tope* s, cortados solo entre párrafos.
     Devuelve ([(wav, duración)], aviso). Lanza ValueError si un párrafo solo ya no cabe."""
@@ -877,8 +906,10 @@ class Emisor:
         if not wav or not wav.is_file():
             _anotar(a, "error", "Falta el audio del anuncio; edítalo y guárdalo otra vez")
             return
-        dur = audio.wav_duration(wav)
+        lead = None
         try:
+            # dentro del try: si el WAV viniera dañado, el temporal se borra igual
+            wav, dur, lead = con_silencio(wav, cfg)
             with self.lock:
                 self.actual.update(estado="al_aire", desde=time.time(), dur=dur)
             log.info("Anuncio «%s» al aire (%s, %.1f s, %s)", a["nombre"], be.name, dur, motivo)
@@ -886,9 +917,10 @@ class Emisor:
             _anotar(a, "ok", ("manual · " if motivo != "programado" else "") +
                     ("nodo y enlaces" if destino == "red" else "solo este nodo") + (" · " + aviso if aviso else ""))
         finally:
-            if temporal:
-                # Asterisk ya lo leyó; se borra un poco después por si va retrasado
-                threading.Timer(30, paths.rm, (temporal,)).start()
+            for f in (temporal, lead):
+                if f:
+                    # Asterisk ya lo leyó; se borra un poco después por si va retrasado
+                    threading.Timer(30, paths.rm, (f,)).start()
 
     def _url(self, a, cfg, be, destino, motivo):
         """Ya con el canal libre: baja el texto, lo hace voz y lo transmite en uno o varios tramos.
@@ -902,12 +934,17 @@ class Emisor:
             _anotar(a, "error", nota)
             return
         try:
-            partes, aviso = tramos(texto, cfg, a.get("voz"))
+            # el silencio del principio cuenta para el TOT: cada tramo cabe con todo y él
+            partes, aviso = tramos(texto, cfg, a.get("voz"), max(10, max_seg(cfg) - _lead(cfg)))
         except Exception as e:
             _anotar(a, "error", "No pude generar la voz: {}".format(e))
             return
+        leads = []
         try:
             for i, (wav, dur) in enumerate(partes):
+                wav, dur, lead = con_silencio(wav, cfg)
+                if lead:
+                    leads.append(lead)
                 if i and not self._esperar_libre(be, cfg):
                     _anotar(a, "saltado", "Salieron {} de {} tramos: el canal se ocupó".format(i, len(partes)))
                     return
@@ -925,7 +962,7 @@ class Emisor:
         except Exception as e:
             _anotar(a, "error", str(e)[:250])
         finally:
-            for wav, _d in partes:
+            for wav in [w for w, _d in partes] + leads:
                 threading.Timer(30, paths.rm, (wav,)).start()
 
     def _audio(self, it, motivo, destino):
@@ -951,16 +988,19 @@ class Emisor:
             paths.rm(wav)
             _anotar(a, "error", "No pude preparar el audio: {}".format(e))
             return
-        dur = audio.wav_duration(wav)
+        lead = None
         try:
+            aire, dur, lead = con_silencio(wav, cfg)
             with self.lock:
                 self.actual.update(estado="al_aire", desde=time.time(), dur=dur)
             log.info("«%s» al aire (%s, %.1f s, %s)", it["nombre"], be.name, dur, motivo)
-            be.play(str(wav), dur, lambda: False)
+            be.play(str(aire), dur, lambda: False)
             _anotar(a, "ok", motivo + " · " + ("nodo y enlaces" if destino == "red" else "solo este nodo") +
                     (" · " + aviso if aviso else ""))
         finally:
-            threading.Timer(30, paths.rm, (wav,)).start()
+            for f in (wav, lead):
+                if f:
+                    threading.Timer(30, paths.rm, (f,)).start()
 
     def _esperar_libre(self, be, cfg):
         fin = time.time() + ESPERA_MAX
