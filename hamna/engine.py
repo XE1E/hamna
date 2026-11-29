@@ -619,6 +619,11 @@ class Engine:
             except Exception:
                 log.exception("Error al revisar los anuncios")
             try:
+                from . import avisos         # fuente de avisos: revisa en su propio hilo, nunca detiene esto
+                avisos.tick()
+            except Exception:
+                log.exception("Error al revisar la fuente de avisos")
+            try:
                 self._tick()
                 if time.time() - last_cleanup > 3600:
                     audio.cleanup()

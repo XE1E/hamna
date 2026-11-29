@@ -47,6 +47,10 @@ DEFAULTS = {
     "anuncio_max_chars": 2000,  # caracteres máximos del texto (200–4000)
     "url_dominios": "",         # textos desde una dirección: solo estos dominios (vacío = cualquiera público)
     "url_cafile": "",           # archivo de certificados propio para esas direcciones (equipos viejos)
+    "avisos_on": False,         # fuente de avisos (avisos.py): revisar una lista de avisos en JSON
+    "avisos_url": "",           # su dirección https
+    "avisos_cada_min": 5,       # cada cuántos minutos (1–60)
+    "avisos_destino": "red",    # si el aviso no lo dice: red (nodo y enlazados) | local (solo el radio)
     "espeak_voice": "es-419",
     "espeak_speed": 150,
     "espeak_pitch": 50,

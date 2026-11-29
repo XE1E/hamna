@@ -968,7 +968,9 @@ class Emisor:
                 threading.Timer(30, paths.rm, (wav,)).start()
 
     def _audio(self, it, motivo, destino):
-        """Un audio de la biblioteca: ya hecho (wav) o un texto con variables que se dice al momento."""
+        """Un audio de la biblioteca: ya hecho (wav) o un texto con variables que se dice al momento.
+        Con it["tramos"], un texto largo sale en tramos que caben en el TOT (la fuente de avisos).
+        it["al_aire"], si viene, se llama cuando el audio salió completo."""
         a = {"id": 0, "nombre": it["nombre"]}
         cfg = settings.load()
         if cfg.get("sin_rf"):
@@ -982,6 +984,8 @@ class Emisor:
         if not self._esperar_libre(be, cfg):
             _anotar(a, "saltado", "El canal estuvo ocupado {} min".format(ESPERA_MAX // 60))
             return
+        if it.get("tramos") and it.get("texto"):
+            return self._audio_tramos(it, a, cfg, be, destino, motivo)
         wav, aviso = paths.tmp_dir() / "bib_aire_{}.wav".format(uuid.uuid4().hex[:8]), ""
         try:
             if it.get("wav"):
@@ -1001,10 +1005,44 @@ class Emisor:
             be.play(str(aire), dur, lambda: False)
             _anotar(a, "ok", motivo + " · " + ("nodo y enlaces" if destino == "red" else "solo este nodo") +
                     (" · " + aviso if aviso else ""))
+            _ya_salio(it)
         finally:
             for f in (wav, lead):
                 if f:
                     threading.Timer(30, paths.rm, (f,)).start()
+
+    def _audio_tramos(self, it, a, cfg, be, destino, motivo):
+        """Ya con el canal libre: el texto en tramos de hasta anuncio_max_seg, como _url.
+        Entre tramos espera a que el nodo suelte el PTT y el canal quede libre (así el TOT vuelve a empezar)."""
+        try:
+            # el silencio del principio (retardo del PTT) cuenta para el TOT: cada tramo cabe con todo y él
+            partes, aviso = tramos(it["texto"], cfg, it.get("voz"), max(10, max_seg(cfg) - _lead(cfg)))
+        except Exception as e:
+            _anotar(a, "error", "No pude generar la voz: {}".format(e))
+            return
+        leads = []
+        try:
+            for i, (wav, dur) in enumerate(partes):
+                wav, dur, lead = con_silencio(wav, cfg)
+                if lead:
+                    leads.append(lead)
+                if i and not self._esperar_libre(be, cfg):
+                    _anotar(a, "saltado", "Salieron {} de {} tramos: el canal se ocupó".format(i, len(partes)))
+                    return
+                with self.lock:
+                    self.actual.update(estado="al_aire", desde=time.time(), dur=dur,
+                                       tramo="{}/{}".format(i + 1, len(partes)) if len(partes) > 1 else "")
+                log.info("«%s» al aire (%s, tramo %d/%d, %.1f s, %s)", it["nombre"], be.name, i + 1, len(partes), dur, motivo)
+                be.play(str(wav), dur, lambda: False)
+                if i + 1 < len(partes):
+                    with self.lock:
+                        self.actual.update(estado="esperando")
+            _anotar(a, "ok", motivo + " · " + ("nodo y enlaces" if destino == "red" else "solo este nodo") +
+                    (" · {} tramos".format(len(partes)) if len(partes) > 1 else "") + (" · " + aviso if aviso else ""))
+            _ya_salio(it)
+        finally:
+            for wav in [w for w, _d in partes] + leads:
+                threading.Timer(30, paths.rm, (wav,)).start()
 
     def _esperar_libre(self, be, cfg):
         fin = time.time() + ESPERA_MAX
@@ -1018,6 +1056,16 @@ class Emisor:
                 quieto = 0
             time.sleep(1)
         return False
+
+
+def _ya_salio(it):
+    """Avisa a quien encoló el audio (la fuente de avisos) que ya salió al aire."""
+    f = it.get("al_aire")
+    if f:
+        try:
+            f()
+        except Exception:
+            log.exception("Al avisar que «%s» salió al aire", it.get("nombre"))
 
 
 def _backend(cfg, destino):

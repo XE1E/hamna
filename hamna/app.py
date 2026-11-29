@@ -1930,8 +1930,8 @@ NUM_KEYS = {"azure_rate": int, "azure_pitch": int, "anuncio_max_seg": int, "anun
             "ptt_on_delay": float, "retroceso_secs": float, "section_gap": float,
             "normalize_target": float, "pause_volume": int, "ab_keep": int, "ab_recv_keep": int,
             "tg_recordar_dias": int, "hub_alerta_min": int, "rec_silencio_min": int, "rec_max_min": int,
-            "rec_dias": int}
-BOOL_KEYS = {"sin_rf", "rc_on", "pause_enabled", "retroceso_enabled", "section_normalize", "keep_originals", "keep_previous",
+            "rec_dias": int, "avisos_cada_min": int}
+BOOL_KEYS = {"sin_rf", "avisos_on", "rc_on", "pause_enabled", "retroceso_enabled", "section_normalize", "keep_originals", "keep_previous",
              "tg_enabled", "tg_on_error", "tg_on_preflight", "tg_on_sync", "tg_on_start", "tg_on_end",
              "tg_on_upcoming", "tg_on_section", "tg_on_backup", "tg_on_health", "tg_on_collab", "tg_bot_on", "tg_collab_dm", "ab_tg_on", "hub_on", "tg_on_nodes", "rec_tg", "tg_on_rec", "ab_enabled", "ab_node_on", "ab_cloud_on", "ab_sin_claves_nodo", "ab_sin_claves_nube", "ab_sin_claves_tg", "tts_fallback"}
 STR_KEYS = {"backend", "node", "asl_mode", "asl_flush_cmd", "irlp_env", "irlp_key_cmd",
@@ -1939,7 +1939,25 @@ STR_KEYS = {"backend", "node", "asl_mode", "asl_flush_cmd", "irlp_env", "irlp_ke
             "azure_voice", "azure_style", "espeak_voice", "tg_chat", "tg_upcoming_mins",
             "google_voice", "eleven_voice", "eleven_voice_name", "eleven_model",
             "ab_hora", "ab_node_url", "ab_node_pin", "ab_cloud_folder", "hub_url", "hub_pin", "rec_auto", "rec_titulo",
-            "url_dominios", "url_cafile"}
+            "url_dominios", "url_cafile", "avisos_url", "avisos_destino"}
+
+
+@app.route("/api/fuente-avisos/estado")
+def fuente_avisos_estado(req):
+    """La fuente de avisos: cuándo se revisó y cómo le fue."""
+    from . import avisos
+    return jsonr(avisos.info())
+
+
+@app.route("/api/fuente-avisos/probar", ("POST",), rol="admin")
+def fuente_avisos_probar(req):
+    """Baja la lista y dice qué haría con ella, sin transmitir nada."""
+    from . import avisos, textourl
+    url = textourl.validar(req.json().get("url") or settings.load().get("avisos_url") or "")
+    try:
+        return ok(**avisos.probar(url, settings.load()))
+    except RuntimeError as e:
+        return ok(estado="error", nota=str(e), avisos=[], descartados=[])
 
 
 @app.route("/api/ajustes")
@@ -1996,6 +2014,13 @@ def ajustes_save(req):
         raise ValueError("Modo IRLP inválido")
     if upd.get("backend") not in (None, "auto", "asl", "irlp", "simulado"):
         raise ValueError("Tipo de nodo inválido")
+    if upd.get("avisos_url"):
+        from . import textourl
+        upd["avisos_url"] = textourl.validar(upd["avisos_url"])
+    if "avisos_cada_min" in upd and not 1 <= upd["avisos_cada_min"] <= 60:
+        raise ValueError("Revisar la fuente de avisos: cada 1 a 60 minutos")
+    if upd.get("avisos_destino") not in (None, "red", "local"):
+        raise ValueError("Destino de los avisos inválido")
     if upd.get("url_cafile") and not upd["url_cafile"].startswith("/"):
         raise ValueError("El archivo de certificados va con su ruta completa (p. ej. /etc/ssl/certs/ca-certificates.crt)")
     if "url_dominios" in upd:

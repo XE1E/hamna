@@ -24,6 +24,7 @@ servidor).
 """
 import datetime as dt
 import ipaddress
+import json
 import logging
 import os
 import re
@@ -150,15 +151,15 @@ def limpiar(texto):
     return t.strip()
 
 
-def bajar(url, cfg):
-    """Baja el texto. Devuelve (texto, info). Lanza SinContenido (204 o vencido) o RuntimeError."""
+def _abrir(url, cfg, accept):
+    """La petición, con todos los cuidados (https, IP pública, dominios permitidos, redirecciones, tiempo).
+    Devuelve la respuesta abierta. Lanza RuntimeError con un mensaje claro."""
     url = validar(url)
     _revisar_destino(url, cfg)
     opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=_contexto(cfg)), _Redir(cfg))
-    req = urllib.request.Request(url, headers={"User-Agent": "HAMNA/{}".format(VERSION),
-                                               "Accept": "text/plain, */*;q=0.1"})
+    req = urllib.request.Request(url, headers={"User-Agent": "HAMNA/{}".format(VERSION), "Accept": accept})
     try:
-        r = opener.open(req, timeout=TIMEOUT)
+        return opener.open(req, timeout=TIMEOUT)
     except urllib.error.HTTPError as e:
         raise RuntimeError("El servidor respondió HTTP {}".format(e.code))
     except urllib.error.URLError as e:
@@ -171,6 +172,11 @@ def bajar(url, cfg):
         raise
     except (socket.timeout, OSError) as e:
         raise RuntimeError("No respondió a tiempo ({} s): {}".format(TIMEOUT, e))
+
+
+def bajar(url, cfg):
+    """Baja el texto. Devuelve (texto, info). Lanza SinContenido (204 o vencido) o RuntimeError."""
+    r = _abrir(url, cfg, "text/plain, */*;q=0.1")
     with r:
         if r.status == 204:
             raise SinContenido("El servidor dice que hoy no hay nada (204)")
@@ -204,6 +210,33 @@ def bajar(url, cfg):
     if not texto:
         raise SinContenido("El servidor mandó un texto vacío")
     return texto, {"url": final, "bytes": len(datos), "vence": vence, "tipo": ctype.split(";")[0]}
+
+
+JSON_MAX = 64 * 1024
+
+
+def bajar_json(url, cfg):
+    """La fuente de avisos (avisos.py): JSON de hasta 64 KB. Devuelve el objeto. Lanza SinContenido (204) o
+    RuntimeError."""
+    r = _abrir(url, cfg, "application/json, */*;q=0.1")
+    with r:
+        if r.status == 204:
+            raise SinContenido("La fuente dice que no hay avisos (204)")
+        if r.status != 200:
+            raise RuntimeError("El servidor respondió HTTP {}".format(r.status))
+        ctype = (r.headers.get("Content-Type") or "").lower()
+        if "html" in ctype:
+            raise RuntimeError("Llegó una página HTML y se esperaba JSON")
+        try:
+            datos = r.read(JSON_MAX + 1)
+        except (socket.timeout, OSError) as e:
+            raise RuntimeError("Se cortó al leer: {}".format(e))
+    if len(datos) > JSON_MAX:
+        raise RuntimeError("La lista pesa más de {} KB".format(JSON_MAX // 1024))
+    try:
+        return json.loads(datos.decode("utf-8", errors="replace").lstrip("\ufeff"))
+    except ValueError:
+        raise RuntimeError("No es JSON válido")
 
 
 def parrafos(texto):
