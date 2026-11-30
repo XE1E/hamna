@@ -1554,6 +1554,7 @@ $("#btnAvisosProbar").onclick = async () => {
 function avisosProbadoHtml(r) {
   const fila = (a) => `<li><b translate="no">${esc(a.id)}</b>${a.tipo ? ` · <span translate="no">${esc(a.tipo)}</span>` : ""} · ${LG("vence", "expires")} ${esc(a.vence)} · ${a.destino === "red" ? "RF + Net" : "RF"} · ${a.veces} ${LG(a.veces === 1 ? "vez" : "veces", a.veces === 1 ? "time" : "times")}${a.veces > 1 ? ` ${LG("cada", "every")} ${a.cada_min} min` : ""}${a.dichos ? ` · ${LG("ya dicho", "already said")} ${a.dichos}` : ""}<br><span translate="no">${esc(a.texto)}</span></li>`;
   return `<p>${r.estado === "error" ? "⚠ " : "✓ "}${esc(r.nota)}</p>` +
+    (r.tipos && r.tipos.length ? `<p>${LG("Tipos", "Types")}: <span translate="no">${r.tipos.map((x) => esc(x.nombre !== x.id ? `${x.nombre} (${x.id})` : x.id)).join(", ")}</span></p>` : "") +
     (r.avisos.length ? `<ul>${r.avisos.map(fila).join("")}</ul>` : "") +
     (r.descartados.length ? `<p>${LG("Descartados", "Discarded")}: ${r.descartados.map((m) => esc((m.id || "#" + m.n) + " (" + m.motivo + ")")).join(", ")}</p>` : "");
 }
@@ -4639,6 +4640,7 @@ async function loadAvisosTab() {
   const ESTADO = { ok: "✓ " + LG("Salió", "Went out"), saltado: "⚠ " + LG("Saltado", "Skipped"), error: "✗ Error" };
   const nomGeneral = d.voz_avisos && d.voz_avisos.azure_voice ? anVozNombre(d.voz_avisos) : LG("la de Ajustes", "the one in Settings") + " (" + d.voz.nombre + ")";
   const nomTipo = (t) => ((d.voces_tipo || {})[t] ? anVozNombre(d.voces_tipo[t]) : LG("la de todos los avisos", "the one for all alerts"));
+  const tituloTipo = (t) => { const n = (d.nombres_tipo || {})[t]; return n && n !== t ? `${n} (${t})` : t; };
   box.innerHTML = `
     <div class="card av-card">
       <h3>📣 ${LG("Fuente de avisos", "Alerts feed")}: <span class="chip ${d.on && d.url ? "ok" : "warn"}">${estado}</span></h3>
@@ -4652,9 +4654,9 @@ async function loadAvisosTab() {
     <div class="card av-card">
       <h3>🎙 ${LG("Cómo se dicen", "How they are said")}</h3>
       ${!puede ? `<div class="meta">🎙 ${LG("Todos los avisos", "All alerts")}: <span translate="no">${esc(nomGeneral)}</span></div>` +
-          d.tipos.map((t) => `<div class="meta">🎙 ${LG("Tipo", "Type")} <b translate="no">${esc(t)}</b>: <span translate="no">${esc(nomTipo(t))}</span></div>`).join("")
+          d.tipos.map((t) => `<div class="meta">🎙 <b translate="no">${esc(tituloTipo(t))}</b>: <span translate="no">${esc(nomTipo(t))}</span></div>`).join("")
         : d.voz.motor === "azure" ? `<label>${LG("Para", "For")}<select id="avPara"></select>
-          <small>${d.tipos.length ? LG("Los tipos salen de la lista de avisos (su campo «tipo»). Un tipo sin voz propia sale con la de todos los avisos.", "The types come from the alerts list (its «tipo» field). A type without a voice of its own uses the one for all alerts.")
+          <small>${d.tipos.length ? LG("Los tipos salen de la lista de avisos (su catálogo «tipos» o el «tipo» de cada aviso). Un tipo sin voz propia sale con la de todos los avisos.", "The types come from the alerts list (its «tipos» catalog or each alert's «tipo»). A type without a voice of its own uses the one for all alerts.")
             : LG("Cuando la lista mande avisos con «tipo» (clima espacial, satélites…), aquí se le podrá dar una voz a cada tipo.", "When the list sends alerts with a «tipo» (space weather, satellites…), each type can get its own voice here.")}</small></label>
           <div id="avVozBox"></div>`
         : `<p class="muted">${LG(`La voz es la de Ajustes (${esc(d.voz.nombre)}). Una voz propia para los avisos, como en los anuncios, es solo con Azure.`,
@@ -4685,7 +4687,7 @@ async function loadAvisosTab() {
     const sel = $("#avPara"); if (!sel) return;
     const resumen = (t) => (voces[t] && voces[t].azure_voice ? anVozNombre(voces[t]) : t ? LG("la de todos los avisos", "the one for all alerts") : LG("la de Ajustes", "the one in Settings"));
     sel.innerHTML = `<option value="">${LG("Todos los avisos", "All alerts")} · ${esc(resumen(""))}</option>` +
-      d.tipos.map((t) => `<option value="${esc(t)}" ${t === para ? "selected" : ""}>${LG("Tipo", "Type")} «${esc(t)}» · ${esc(resumen(t))}</option>`).join("");
+      d.tipos.map((t) => `<option value="${esc(t)}" ${t === para ? "selected" : ""}>${esc(tituloTipo(t))} · ${esc(resumen(t))}</option>`).join("");
   };
   const pintarVoz = () => {
     const box = $("#avVozBox"); if (!box) return;

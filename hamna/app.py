@@ -2016,6 +2016,7 @@ def fuente_avisos(req):
                   "cada_min": cfg.get("avisos_cada_min"), "destino": cfg.get("avisos_destino") or "red",
                   "sin_rf": bool(cfg.get("sin_rf")), "voz_avisos": anuncios.voz_limpia(cfg.get("avisos_voz") or ""),
                   "tipos": list(dict.fromkeys(avisos.tipos_conocidos(cfg) + list(avisos.voces_tipo(cfg)))),
+                  "nombres_tipo": avisos.nombres_tipo(cfg),
                   "voces_tipo": avisos.voces_tipo(cfg),
                   "voz": {"motor": eng, "nombre": tts.NOMBRES.get(eng, eng), "lista": tts.configurado(eng, cfg),
                           "ajustes": {k: cfg.get(k) for k in anuncios.VOZ_KEYS}},

@@ -54,6 +54,7 @@ DEFAULTS = {
     "avisos_voz": "",           # voz propia de los avisos (JSON como la de un anuncio); vacío = la de Ajustes
     "avisos_voces_tipo": "",    # JSON {tipo: voz}: la voz de un tipo de aviso; sin ella, la de avisos_voz
     "avisos_tipos": "",         # los tipos que han llegado en la lista (coma), para elegirles voz
+    "avisos_tipos_nombres": "", # JSON {tipo: nombre} del catálogo «tipos» de la lista (para mostrarlos)
     "espeak_voice": "es-419",
     "espeak_speed": 150,
     "espeak_pitch": 50,

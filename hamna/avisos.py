@@ -5,6 +5,10 @@ Un servidor publica una lista de avisos cortos, ya escritos para la voz, en JSON
 versión 1):
 
   {"version": 1,
+   "tipos": [{"id": "espacial", "nombre": "Clima espacial"}],   opcional: los tipos que puede mandar este servidor,
+                                                        con su nombre para mostrar (hasta 20). Con él, HAMNA los
+                                                        conoce desde la primera revisión, aunque no haya llegado
+                                                        un aviso de cada uno
    "avisos": [{"id": "R3-2026-11-27T1405Z",            único; un aviso nuevo es un id que no se ha dicho
                "texto": "Aviso de clima espacial…",     lo que se dice (pasa por el diccionario de pronunciación)
                "vence": "2026-11-27T15:05:00Z",         UTC; pasado vence ya no sale
@@ -60,6 +64,27 @@ def tipos_conocidos(cfg):
     return [t for t in (cfg.get("avisos_tipos") or "").split(",") if tipo_limpio(t)]
 
 
+def catalogo(datos):
+    """El catálogo opcional «tipos» de la lista: {tipo: nombre}. Lo que no se entienda se ignora."""
+    out = {}
+    for x in (datos.get("tipos") if isinstance(datos, dict) and isinstance(datos.get("tipos"), list) else [])[:TIPOS_MAX]:
+        if not isinstance(x, dict):
+            continue
+        t = tipo_limpio(x.get("id"))
+        nombre = " ".join(str(x.get("nombre") or "").split())[:60]     # la página lo escapa al mostrarlo
+        if t:
+            out[t] = nombre or t
+    return out
+
+
+def nombres_tipo(cfg):
+    try:
+        d = json.loads(cfg.get("avisos_tipos_nombres") or "{}")
+    except ValueError:
+        return {}
+    return {t: str(n) for t, n in d.items() if tipo_limpio(t) == t} if isinstance(d, dict) else {}
+
+
 def voces_tipo(cfg):
     """{tipo: voz} de Ajustes (avisos_voces_tipo); lo que no se entienda se ignora."""
     try:
@@ -78,13 +103,21 @@ def voz_de(a, cfg):
     return cfg.get("avisos_voz") or None
 
 
-def _anotar_tipos(buenos, cfg):
-    """Se recuerdan los tipos que llegan, para que en Programación → Avisos se les pueda dar voz."""
+def _anotar_tipos(buenos, cfg, cat=None):
+    """Se recuerdan los tipos que llegan (los del catálogo y los de los avisos) y sus nombres, para que en
+    Programación → Avisos se les pueda dar voz."""
+    cat = cat or {}
     conocidos = tipos_conocidos(cfg)
-    nuevos = [t for t in dict.fromkeys(a["tipo"] for a in buenos if a["tipo"]) if t not in conocidos]
+    nuevos = [t for t in dict.fromkeys(list(cat) + [a["tipo"] for a in buenos if a["tipo"]]) if t not in conocidos]
+    upd = {}
     if nuevos and len(conocidos) < TIPOS_MAX:
-        settings.save({"avisos_tipos": ",".join((conocidos + nuevos)[:TIPOS_MAX])})
+        upd["avisos_tipos"] = ",".join((conocidos + nuevos)[:TIPOS_MAX])
         log.info("Fuente de avisos: tipos nuevos %s", ", ".join(nuevos))
+    nombres = nombres_tipo(cfg)
+    if cat and any(nombres.get(t) != n for t, n in cat.items()):
+        upd["avisos_tipos_nombres"] = json.dumps(dict(nombres, **cat), ensure_ascii=False, sort_keys=True)
+    if upd:
+        settings.save(upd)
 
 _lock = threading.Lock()
 _lock_estado = threading.Lock()     # avisos_estado.json: lo tocan el hilo de los avisos y el de los anuncios
@@ -192,7 +225,7 @@ def revisar(cfg=None, ahora=None, decir=_decir):
             _info.update(ultimo=hora, resultado="error: {}".format(e)[:200])
         return 0
     buenos, malos = revisar_lista(datos, cfg, ahora)
-    _anotar_tipos(buenos, cfg)
+    _anotar_tipos(buenos, cfg, catalogo(datos))
     for m in malos:
         log.info("Fuente de avisos: descarto el aviso %s (%s)", m.get("id") or m["n"], m["motivo"])
     with _lock_estado:
@@ -249,7 +282,7 @@ def probar(url, cfg):
         return {"estado": "vacio", "nota": str(e), "avisos": [], "descartados": []}
     buenos, malos = revisar_lista(datos, cfg)
     estado = _cargar_estado()
-    return {"estado": "ok", "nota": "{} aviso{} vigente{}".format(len(buenos), "" if len(buenos) == 1 else "s",
+    return {"estado": "ok", "tipos": [{"id": t, "nombre": n} for t, n in catalogo(datos).items()], "nota": "{} aviso{} vigente{}".format(len(buenos), "" if len(buenos) == 1 else "s",
                                                                   "" if len(buenos) == 1 else "s"),
             "avisos": [{"id": a["id"], "tipo": a["tipo"], "texto": a["texto"], "vence": a["vence"].strftime("%Y-%m-%d %H:%M") + " UTC",
                         "destino": a["destino"], "veces": a["veces"], "cada_min": a["cada_min"],
