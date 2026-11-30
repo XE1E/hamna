@@ -103,6 +103,7 @@
       <div class="prog-tabs" id="progTabs" role="tablist">
         <button type="button" class="active" role="tab" data-prog="eventos">📅 Eventos <span class="cnt" id="evCnt"></span></button>
         <button type="button" role="tab" data-prog="anuncios">📢 Anuncios <span class="cnt" id="anCnt"></span></button>
+        <button type="button" role="tab" data-prog="avisos">📣 Avisos</button>
       </div>
       <div data-progpane="eventos">
         <div id="nextCard" class="next-card hidden"></div>
@@ -114,6 +115,7 @@
         <div id="anList" class="cards"><p class="muted">Cargando…</p></div>
         <details class="an-logwrap hidden" id="anLogWrap"><summary>Bitácora de anuncios</summary><div id="anLog"></div></details>
       </div>
+      <div data-progpane="avisos" class="hidden"><div id="avPane"></div></div>
       <div id="biViejo" class="hidden" hidden>
         <div class="row gap wrap bi-bar">
           <input type="search" id="biQ" placeholder="Buscar por nombre, notas o texto" maxlength="60">
@@ -423,8 +425,8 @@
               <label>Dirección de la lista<input name="avisos_url" placeholder="https://ejemplo.net/avisos.json" spellcheck="false" autocapitalize="off"><small>Solo https. Valen los mismos dominios permitidos y el archivo de certificados de arriba.</small></label>
               <div class="grid2">
                 <label>Revisar cada<select name="avisos_cada_min"><option value="1">1 min</option><option value="2">2 min</option><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option><option value="30">30 min</option><option value="60">60 min</option></select></label>
-                <label>Hasta dónde llegan los avisos<select name="avisos_destino"><option value="red">📻 RF + 🌐 Net — este nodo y los enlazados (un aviso puede pedir solo RF)</option><option value="local">📻 RF — solo este nodo, aunque el aviso pida la red</option></select></label>
               </div>
+              <p class="muted">La voz de los avisos, hasta dónde llegan y lo último que se dijo están en <b>Programación → 📣 Avisos</b>, donde los puede cambiar un operador.</p>
               <div class="row gap"><button type="button" class="btn" id="btnAvisosProbar">Probar la fuente</button><small class="muted" id="avisosEstado"></small></div>
               <div id="avisosProbado" class="muted"></div>
             </details>

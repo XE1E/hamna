@@ -1,5 +1,5 @@
 """
-HAMNA Web — fuente de avisos (Ajustes → Voz → Fuente de avisos).
+HAMNA Web — fuente de avisos (Ajustes → Voz → Fuente de avisos, y Programación → Avisos).
 
 Un servidor publica una lista de avisos cortos, ya escritos para la voz, en JSON (contrato propuesto por XE1E,
 versión 1):
@@ -24,7 +24,9 @@ vuelta. Lo ya dicho se guarda en avisos_estado.json, en la carpeta de datos: sob
 el aviso vence.
 
 Seguridad: la misma que el texto desde una dirección (textourl.bajar_json): solo https, sin direcciones de la red
-local, los dominios permitidos de Ajustes → Voz, 10 s y 64 KB. Solo un administrador pone la dirección.
+local, los dominios permitidos de Ajustes → Voz, 10 s y 64 KB. Solo un administrador prende la fuente y pone la
+dirección (Ajustes → Voz); la voz de los avisos y hasta dónde llegan los cambia un operador en Programación → Avisos
+(avisos_voz, avisos_destino).
 """
 import datetime as dt
 import json
@@ -127,7 +129,8 @@ def _decir(a, cfg, listo):
     destino = "red" if cfg.get("sin_rf") else a["destino"]
     anuncios.emisor.start()
     return anuncios.emisor.encolar_audio({"clave": "aviso:" + a["id"], "nombre": "Aviso · " + a["id"][:60],
-                                          "texto": a["texto"], "voz": None, "tramos": True, "al_aire": listo},
+                                          "texto": a["texto"], "voz": cfg.get("avisos_voz") or None, "tramos": True,
+                                          "al_aire": listo},
                                          "aviso", destino)
 
 
@@ -214,4 +217,11 @@ def probar(url, cfg):
 def info():
     with _lock:
         return dict(_info)
+
+
+def recientes(limite=20):
+    """Los últimos avisos de la fuente en la bitácora de los anuncios (salió, se saltó o falló)."""
+    from . import db
+    return db.rows("SELECT nombre, cuando, estado, detalle FROM anuncios_bitacora WHERE anuncio_id=0 AND nombre LIKE ? "
+                   "ORDER BY id DESC LIMIT ?", ("Aviso · %", limite))
 

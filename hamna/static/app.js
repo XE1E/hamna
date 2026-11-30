@@ -1548,13 +1548,15 @@ $("#btnAvisosProbar").onclick = async () => {
   if (!url) return toast(LG("Escribe la dirección de la lista", "Type the list's address"), true);
   out.textContent = LG("Probando…", "Testing…");
   try {
-    const r = await api("api/fuente-avisos/probar", { method: "POST", json: { url } });
-    const fila = (a) => `<li><b translate="no">${esc(a.id)}</b> · ${LG("vence", "expires")} ${esc(a.vence)} · ${a.destino === "red" ? "RF + Net" : "RF"} · ${a.veces} ${LG(a.veces === 1 ? "vez" : "veces", a.veces === 1 ? "time" : "times")}${a.veces > 1 ? ` ${LG("cada", "every")} ${a.cada_min} min` : ""}${a.dichos ? ` · ${LG("ya dicho", "already said")} ${a.dichos}` : ""}<br><span translate="no">${esc(a.texto)}</span></li>`;
-    out.innerHTML = `<p>${r.estado === "error" ? "⚠ " : "✓ "}${esc(r.nota)}</p>` +
-      (r.avisos.length ? `<ul>${r.avisos.map(fila).join("")}</ul>` : "") +
-      (r.descartados.length ? `<p>${LG("Descartados", "Discarded")}: ${r.descartados.map((m) => esc((m.id || "#" + m.n) + " (" + m.motivo + ")")).join(", ")}</p>` : "");
+    out.innerHTML = avisosProbadoHtml(await api("api/fuente-avisos/probar", { method: "POST", json: { url } }));
   } catch (err) { out.textContent = "⚠ " + err.message; }
 };
+function avisosProbadoHtml(r) {
+  const fila = (a) => `<li><b translate="no">${esc(a.id)}</b> · ${LG("vence", "expires")} ${esc(a.vence)} · ${a.destino === "red" ? "RF + Net" : "RF"} · ${a.veces} ${LG(a.veces === 1 ? "vez" : "veces", a.veces === 1 ? "time" : "times")}${a.veces > 1 ? ` ${LG("cada", "every")} ${a.cada_min} min` : ""}${a.dichos ? ` · ${LG("ya dicho", "already said")} ${a.dichos}` : ""}<br><span translate="no">${esc(a.texto)}</span></li>`;
+  return `<p>${r.estado === "error" ? "⚠ " : "✓ "}${esc(r.nota)}</p>` +
+    (r.avisos.length ? `<ul>${r.avisos.map(fila).join("")}</ul>` : "") +
+    (r.descartados.length ? `<p>${LG("Descartados", "Discarded")}: ${r.descartados.map((m) => esc((m.id || "#" + m.n) + " (" + m.motivo + ")")).join(", ")}</p>` : "");
+}
 $("#setForm").onsubmit = async (e) => {
   e.preventDefault();
   const f = e.target, data = {};
@@ -4225,16 +4227,21 @@ $("#btnTgTest").onclick = async () => {
   } catch { showLogin(); }
 })();
 
-/* Programación: pestañas Eventos | Anuncios (la elegida se recuerda) */
+/* Programación: pestañas Eventos | Anuncios | Avisos (la elegida se recuerda) */
 try { S.progSub = localStorage.getItem("hamna.progsub") || "eventos"; } catch { S.progSub = "eventos"; }
 function progSubTab(k) {
-  S.progSub = k === "anuncios" || k === "biblioteca" ? k : "eventos";
+  S.progSub = ["anuncios", "biblioteca", "avisos"].includes(k) ? k : "eventos";
   try { localStorage.setItem("hamna.progsub", S.progSub); } catch {}
   $$("#progTabs [data-prog]").forEach((b) => { b.classList.toggle("active", b.dataset.prog === S.progSub); b.setAttribute("aria-selected", b.dataset.prog === S.progSub); });
   $$("#view-prog [data-progpane]").forEach((p) => p.classList.toggle("hidden", p.dataset.progpane !== S.progSub));
   $("#btnNewProg").classList.toggle("hidden", S.progSub !== "eventos");
   $("#progSub").textContent = S.progSub === "eventos" ? LG("Eventos disponibles para transmitir", "Events available to broadcast")
-    : S.progSub === "biblioteca" ? LG("Audios guardados para usar después", "Audio kept to use later") : LG("Anuncios cortos que el nodo transmite solo", "Short announcements the node transmits on its own");
+    : S.progSub === "biblioteca" ? LG("Audios guardados para usar después", "Audio kept to use later")
+    : S.progSub === "avisos" ? LG("Avisos que el nodo dice solo, de la fuente de avisos", "Alerts the node says on its own, from the alerts feed")
+    : LG("Anuncios cortos que el nodo transmite solo", "Short announcements the node transmits on its own");
+  // El panel de voz usa los mismos id que el editor de anuncios: la pestaña Avisos solo existe mientras se ve
+  if (S.progSub !== "avisos") $("#avPane").innerHTML = "";
+  if (S.progSub === "avisos") { $("#btnNewAnuncio").classList.add("hidden"); clearTimeout(S.anT); loadAvisosTab(); return; }
   if (S.progSub === "biblioteca") { $("#btnNewAnuncio").classList.add("hidden"); clearTimeout(S.anT); loadBiblioteca(); return; }
   if (S.progSub === "anuncios") { $("#btnNewAnuncio").classList.toggle("hidden", !(S.an && puedeAnunciar())); loadAnuncios(); }
   else { $("#btnNewAnuncio").classList.add("hidden"); clearTimeout(S.anT); loadProg(); }
@@ -4613,6 +4620,72 @@ function bibEditor(b) {
       await run(() => api(nuevo ? "api/biblioteca" : "api/biblioteca/" + b.id, { method: nuevo ? "POST" : "PUT", form: fd }), LG("Guardado en la biblioteca", "Saved to the library"));
       closeModal(); loadBiblioteca();
     } catch {} finally { busy(x, false); }
+  };
+}
+
+/* ── Programación → Avisos ─────────────────────────────────────────────────────
+   La fuente de avisos (avisos.py) vista desde la programación. Prenderla, su dirección y cada cuánto revisa siguen
+   en Ajustes → Voz (administrador); aquí un operador cambia la voz de los avisos y hasta dónde llegan, y cualquiera
+   con «Solo lectura» ve el estado y lo último que se dijo. */
+const AV_PRUEBA = "Este es un aviso de prueba de la fuente de avisos. Así se van a oír los avisos de este nodo.";
+async function loadAvisosTab() {
+  const box = $("#avPane");
+  let d;
+  try { d = await api("api/fuente-avisos"); } catch (e) { box.innerHTML = `<p class="muted">⚠ ${esc(e.message)}</p>`; return; }
+  if (S.progSub !== "avisos") return;
+  const puede = puedeAnunciar(), admin = S.me && S.me.rol === "admin", i = d.info || {};
+  const estado = !d.url ? LG("Sin dirección", "No address") : d.on ? LG("Encendida", "On") : LG("Apagada", "Off");
+  const dest = d.sin_rf ? "red" : d.destino;
+  const ESTADO = { ok: "✓ " + LG("Salió", "Went out"), saltado: "⚠ " + LG("Saltado", "Skipped"), error: "✗ Error" };
+  box.innerHTML = `
+    <div class="card av-card">
+      <h3>📣 ${LG("Fuente de avisos", "Alerts feed")}: <span class="chip ${d.on && d.url ? "ok" : "warn"}">${estado}</span></h3>
+      ${d.url ? `<div class="meta" translate="no">${esc(d.url)}</div>` : ""}
+      ${d.on && d.url ? `<div class="meta">${LG(`Revisa cada ${d.cada_min} min`, `Checks every ${d.cada_min} min`)}${i.ultimo ? ` · ${LG("última vez", "last time")} ${esc(i.ultimo)} · ${esc(i.resultado)}` : ""}</div>`
+        : `<div class="meta">${admin ? LG("Se prende y se le pone la dirección en ", "Turn it on and set its address in ") + `<a href="#ajustes">${LG("Ajustes → Voz → Fuente de avisos", "Settings → Voice → Alerts feed")}</a>.`
+          : LG("Un administrador la prende en Ajustes → Voz.", "An administrator turns it on in Settings → Voice.")}</div>`}
+      <p class="muted">${LG("Los avisos van por la cola de los anuncios: esperan a que el canal esté libre, nunca interrumpen un evento y un aviso largo sale en tramos. Qué avisos hay y cuándo salen lo decide el servidor de la lista.",
+        "Alerts go through the announcement queue: they wait for a free channel, never interrupt an event, and a long alert goes out in parts. Which alerts there are and when they go out is decided by the list's server.")}</p>
+    </div>
+    <div class="card av-card">
+      <h3>🎙 ${LG("Cómo se dicen", "How they are said")}</h3>
+      ${!puede ? `<div class="meta">🎙 ${LG("Voz", "Voice")}: <span translate="no">${esc(d.voz_avisos && d.voz_avisos.azure_voice ? anVozNombre(d.voz_avisos) : LG("la de Ajustes", "the one in Settings") + " (" + d.voz.nombre + ")")}</span></div>`
+        : d.voz.motor === "azure" ? `<details class="an-vozsel" id="anVozSel" open><summary>🎙 ${LG("Voz", "Voice")}: <span id="anVozRes"></span></summary>
+        <div class="grid2"><label>${LG("Voz", "Voice")}<select id="anVozV"><option value="">${LG("La de Ajustes", "The one in Settings")}</option></select></label>
+          <label>${LG("Estilo", "Style")}<select id="anVozE"><option value="general">general</option></select></label>
+          <label>${LG("Velocidad (%)", "Speed (%)")}<input id="anVozR" type="number" min="50" max="200"></label>
+          <label>${LG("Tono (Hz)", "Pitch (Hz)")}<input id="anVozP" type="number" min="-50" max="50"></label></div></details>`
+        : `<p class="muted">${LG(`La voz es la de Ajustes (${esc(d.voz.nombre)}). Una voz propia para los avisos, como en los anuncios, es solo con Azure.`,
+          `The voice is the one in Settings (${esc(d.voz.nombre)}). A voice of their own, as in announcements, is only with Azure.`)}</p>`}
+      <label>${LG("Hasta dónde llegan los avisos", "How far the alerts reach")}<select id="avDestino" ${puede && !d.sin_rf ? "" : "disabled"}>
+        <option value="red" ${dest === "red" ? "selected" : ""}>📻 RF + 🌐 Net — ${LG("este nodo y los enlazados (un aviso puede pedir solo RF)", "this node and the linked ones (an alert can ask for RF only)")}</option>
+        <option value="local" ${dest === "local" ? "selected" : ""}>📻 RF — ${LG("solo este nodo, aunque el aviso pida la red", "this node only, even if the alert asks for the network")}</option></select>
+        ${d.sin_rf ? `<small>${LG("Este nodo no tiene RF: todo sale por la red.", "This node has no RF: everything goes out over the network.")}</small>` : ""}</label>
+      ${puede ? `<div class="row gap wrap" style="margin-top:12px"><button type="button" class="btn" id="avEscuchar">▶ ${LG("Escuchar", "Listen")}</button><button type="button" class="btn primary" id="avGuardar">${LG("Guardar", "Save")}</button><span class="muted" id="avMsg"></span></div>
+        <audio id="avAudio" controls class="hidden" style="width:100%;margin-top:8px"></audio>`
+        : `<p class="muted">${LG("La voz y el destino los cambia un operador.", "An operator changes the voice and the reach.")}</p>`}
+    </div>
+    <div class="card av-card">
+      <h3>🕑 ${LG("Lo último que se dijo", "What was said last")}</h3>
+      ${d.recientes.length ? d.recientes.map((l) => `<div class="an-log-row ${esc(l.estado)}"><span class="when">${anFecha(l.cuando)}</span>
+        <b translate="no">${esc(l.nombre.replace(/^Aviso · /, ""))}</b><span>${ESTADO[l.estado] || esc(l.estado)}</span>
+        <small class="muted">${esc(anDetalle(l.detalle || ""))}</small></div>`).join("") : `<p class="muted">${LG("Todavía no ha salido ningún aviso.", "No alert has gone out yet.")}</p>`}
+      ${puede && d.url ? `<div class="row gap" style="margin-top:10px"><button type="button" class="btn" id="avProbar">${LG("Probar la fuente", "Test the feed")}</button></div><div id="avProbado" class="muted"></div>` : ""}
+    </div>`;
+  const ed = { voz: Object.assign({}, d.voz_avisos || {}) };
+  if (!puede) return;
+  if ($("#anVozSel")) anVozPanel(ed, d);
+  $("#avEscuchar").onclick = async () => {
+    const b = $("#avEscuchar"); busy(b, true, LG("Generando…", "Generating…"));
+    try { const r = await api("api/anuncios/voz", { method: "POST", json: { texto: AV_PRUEBA, voz: anVozDatos(ed) } }); $("#avMsg").textContent = fmt(r.duracion);
+      const au = $("#avAudio"); au.src = r.url; au.classList.remove("hidden"); au.play().catch(() => {}); }
+    catch (e) { toast(e.message, true); } finally { busy(b, false); }
+  };
+  $("#avGuardar").onclick = () => run(() => api("api/fuente-avisos", { method: "PUT", json: { voz: anVozDatos(ed), destino: $("#avDestino").value } }), LG("Avisos guardados", "Alerts saved"));
+  if ($("#avProbar")) $("#avProbar").onclick = async () => {
+    const out = $("#avProbado"); out.textContent = LG("Probando…", "Testing…");
+    try { out.innerHTML = avisosProbadoHtml(await api("api/fuente-avisos/probar", { method: "POST", json: {} })); }
+    catch (e) { out.textContent = "⚠ " + e.message; }
   };
 }
 

@@ -51,6 +51,7 @@ DEFAULTS = {
     "avisos_url": "",           # su dirección https
     "avisos_cada_min": 5,       # cada cuántos minutos (1–60)
     "avisos_destino": "red",    # si el aviso no lo dice: red (nodo y enlazados) | local (solo el radio)
+    "avisos_voz": "",           # voz propia de los avisos (JSON como la de un anuncio); vacío = la de Ajustes
     "espeak_voice": "es-419",
     "espeak_speed": 150,
     "espeak_pitch": 50,
