@@ -540,22 +540,22 @@ function renderProg() {
   S.prog = S.prog.slice().sort((a, b) => rank(a) - rank(b));
   // La franja del próximo evento va pegada encima de su tarjeta
   const nxt = S.prog.find((p) => p.activo && p.faltan_s != null && p.evento_id !== live);
-  el.innerHTML = S.prog.map((p) => progCard(p, { live, today, next: p === nxt, acciones: `
+  el.innerHTML = S.prog.map((p) => progCard(p, { live, today, next: p === nxt, interruptor: true, acciones: `
         <button class="btn sm primary" data-act="tx" data-id="${p.evento_id}" data-n="${esc(p.evento_nombre)}">📡 Transmitir ahora</button>
-        <button class="btn sm ok-soft" data-act="edit" data-id="${p.id}">Editar</button>
-        <button class="btn sm neutral" data-act="toggle" data-id="${p.id}">${p.activo ? "Desactivar" : "Activar"}</button>
-        <button class="btn sm danger-soft" data-act="del" data-id="${p.id}">Borrar</button>` })).join("");
+        <button class="btn sm ok-soft" data-act="edit" data-id="${p.id}">✏️ ${LG("Editar", "Edit")}</button>
+        <button class="btn sm ghost" data-act="del" data-id="${p.id}" title="${LG("Borrar", "Delete")}">🗑</button>` })).join("");
   $("#nextCard").classList.add("hidden");
   tickProg();
 }
 /* Tarjeta de una programación (Programación y «Mis secciones» del colaborador) */
-function progCard(p, { live = null, today = "", next = false, acciones = "" } = {}) {
+function progCard(p, { live = null, today = "", next = false, acciones = "", interruptor = false } = {}) {
     const isToday = p.proxima && p.proxima.startsWith(today);
     const strip = next ? `<div class="next-strip"><div><span class="lbl">Próximo evento</span>
         <small>${esc(p.proxima)}</small></div><div class="cd" id="nextLeft" data-left="${p.faltan_s}"></div></div>` : "";
     return `<div class="prog-slot ${next ? "is-next" : ""}">${strip}<div class="card ${!p.activo ? "off" : ""} ${live === p.evento_id ? "live" : isToday ? "today" : ""}">
       <div class="row" style="justify-content:space-between"><span class="when">${esc(p.hora_local || p.hora)}${p.nodo_zona_corta ? `<small class="zone">${esc(p.nodo_zona_corta)}</small>` : ""}</span>
-        ${live === p.evento_id ? '<span class="chip live">AL AIRE</span>' : isToday ? '<span class="chip ok">HOY</span>' : ""}</div>
+        <span class="row gap">${live === p.evento_id ? '<span class="chip live">AL AIRE</span>' : isToday ? '<span class="chip ok">HOY</span>' : ""}
+        ${interruptor ? `<label class="switch" title="${p.activo ? LG("Activa: clic para pausarla", "Active: click to pause it") : LG("Pausada: clic para activarla", "Paused: click to activate it")}"><input type="checkbox" data-progon="${p.id}" ${p.activo ? "checked" : ""}><span></span></label>` : ""}</span></div>
       <h3>${esc(p.evento_nombre)} ${numChip(p)}</h3>
       <div class="meta">${esc(recText(p))}${p.evento_tipo ? " · " + esc(p.evento_tipo) : ""}</div>
       ${p.zona && p.zona !== p.nodo_zona ? `<div class="meta here">Se emite desde: <b>${esc(p.hora)} ${esc(p.zona_corta || zoneShort(p))}</b></div>` : ""}
@@ -584,14 +584,17 @@ $("#progList").onclick = async (e) => {
   const id = +b.dataset.id, p = S.prog.find((x) => x.id === id);
   if (b.dataset.act === "tx") return txStart(id, b.dataset.n);
   if (b.dataset.act === "edit") return progForm(p);
-  if (b.dataset.act === "toggle") {
-    await run(() => api("api/programacion/" + id, { method: "PUT", json: { ...p, activo: !p.activo } }));
-    return loadProg();
-  }
   if (b.dataset.act === "del" && (await confirmBox(`¿Borrar la programación de «${p.evento_nombre}» a las ${p.hora}?`, "Borrar"))) {
     await run(() => api("api/programacion/" + id, { method: "DELETE" }), "Borrada"); loadProg();
   }
 };
+$("#progList").addEventListener("change", async (e) => {
+  const t = e.target.closest("[data-progon]"); if (!t) return;
+  const p = S.prog.find((x) => x.id === +t.dataset.progon); if (!p) return;
+  try { await run(() => api("api/programacion/" + p.id, { method: "PUT", json: { ...p, activo: t.checked } }), t.checked ? LG("Programación activada", "Schedule activated") : LG("Programación pausada", "Schedule paused")); }
+  catch { t.checked = !t.checked; }
+  loadProg();
+});
 $("#btnNewProg").onclick = async () => {
   if (!S.eventos.length) await loadProg();
   if (!S.eventos.length) return toast("Primero crea un evento en la pestaña Eventos", true);
@@ -653,9 +656,12 @@ async function progForm(p) {
   const zs = S.zonas.zonas.slice();
   if (p.zona && !zs.some((z) => z.id === p.zona)) zs.push({ id: p.zona, nombre: p.zona });
   openModal(p.id ? "Editar programación" : "Programar evento", `
-    <form id="pf">
+    <form id="pf" class="an-form" autocomplete="off">
       <label>Evento<select name="evento_id">${S.eventos.map((e) =>
         `<option value="${e.id}" ${e.id === p.evento_id ? "selected" : ""}>${esc(e.nombre)}</option>`).join("")}</select></label>
+      <div class="an-sec"><b>${LG("Cuándo", "When")}</b>
+      <div class="seg" id="pfRec">${Object.entries(REC).map(([k, v]) => `<button type="button" data-rec="${k}">${v}</button>`).join("")}</div>
+      <input type="hidden" name="recurrencia" value="${esc(p.recurrencia)}">
       <div class="grid2">
         <label>Fecha (o primera fecha)<input type="date" name="fecha" value="${esc(p.fecha)}" required></label>
         <label>Hora <span class="utc-hint" id="utcHint" translate="no"></span><input type="time" name="hora" value="${esc(p.hora)}" required></label>
@@ -663,10 +669,9 @@ async function progForm(p) {
       <label>Zona horaria del programa<select name="zona">${zs.map((z) =>
         `<option value="${esc(z.id)}" ${z.id === (p.zona || "") ? "selected" : ""}>${esc(z.nombre)} ${esc(utcLabel(z.id || S.zonas.nodo))}</option>`).join("")}</select>
         <small>La hora y el día se toman en esa zona y HAMNA los convierte a la hora del nodo para cada fecha: si esa zona cambia de horario, el evento se recorre solo. Zona del nodo: ${esc(S.zonas.nodo || "—")}.</small></label>
-      <label>Se repite<select name="recurrencia">${Object.entries(REC).map(([k, v]) =>
-        `<option value="${k}" ${k === p.recurrencia ? "selected" : ""}>${v}</option>`).join("")}</select>
-        <small id="recHint"></small></label>
-      <div id="pfSerie">
+      <small class="muted an-hint" id="recHint"></small>
+      </div>
+      <div id="pfSerie" class="an-sec"><b>${LG("Excepciones (opcional)", "Exceptions (optional)")}</b>
         <label>Hasta (opcional)<input type="date" name="hasta" value="${esc(p.hasta || "")}">
           <small>Último día de la serie. Vacío = sigue sin fin.</small></label>
         <label>No sale estos días
@@ -674,7 +679,8 @@ async function progForm(p) {
           <small>Días en que no se transmite aunque la repetición diga que toca (Navidad, Año Nuevo, un concurso…). Tampoco cuentan para la numeración.</small></label>
         <div class="row gap wrap" id="pfSinList"></div>
       </div>
-      <label class="check"><input type="checkbox" name="activo" ${p.activo ? "checked" : ""}> Activa</label>
+      <div class="an-sec pf-activa"><label class="switch"><input type="checkbox" name="activo" ${p.activo ? "checked" : ""}><span></span></label>
+        <span><b>${LG("Activa", "Active")}</b> <small class="muted">${LG("Si la pausas, no sale al aire hasta que la vuelvas a prender.", "If you pause it, it doesn't go on air until you turn it back on.")}</small></span></div>
       <div class="modal-actions"><button type="button" class="btn" onclick="closeModal()">Cancelar</button>
       <button class="btn primary">Guardar</button></div>
     </form>`);
@@ -693,6 +699,12 @@ async function progForm(p) {
       <button type="button" class="btn-x" data-quita="${esc(d)}" aria-label="${LG("Quitar", "Remove")}">✕</button></span>`).join("");
   };
   const serie = () => $("#pfSerie").classList.toggle("hidden", f.recurrencia.value === "ninguna");
+  const setRec = (r) => {
+    f.recurrencia.value = r;
+    $$("#pfRec button").forEach((b) => b.classList.toggle("active", b.dataset.rec === r));
+    hint(); serie();
+  };
+  $("#pfRec").onclick = (e) => { const b = e.target.closest("[data-rec]"); if (b) setRec(b.dataset.rec); };
   $("#pfSinAdd").onclick = () => {
     const v = $("#pfSinDia").value;
     if (!v) return toast(LG("Elige un día", "Pick a day"), true);
@@ -703,7 +715,7 @@ async function progForm(p) {
     const b = e.target.closest("[data-quita]"); if (!b) return;
     sinDias = sinDias.filter((d) => d !== b.dataset.quita); pintaSin();
   };
-  pintaSin(); serie();
+  pintaSin(); setRec(f.recurrencia.value || "semanal");
   f.oninput = () => { hint(); utc(); serie(); }; f.onchange = utc; hint(); utc();
   f.onsubmit = async (e) => {
     e.preventDefault();
@@ -1143,6 +1155,10 @@ function renderSecciones() {
     $("#secList").innerHTML = SEC_HEAD + (list.length ? list.map((s) => secFila(s)).join("") : vacio);
     return;
   }
+  // Cada evento se pliega: con muchos eventos la lista abierta era larguísima. Cerrados por omisión;
+  // se recuerda cuáles abriste (hamna.secabiertos) y al buscar se abren los que coinciden.
+  let abiertos = [];
+  try { abiertos = JSON.parse(localStorage.getItem("hamna.secabiertos") || "[]"); } catch {}
   const html = S.secGrupos.grupos.map((g) => {
     const items = g.secciones.map((x, i) => ({ s: byId[x.id], fresca: x.fresca, n: i + 1 })).filter((x) => pasa(x.s));
     if (!items.length && (q || t)) return "";
@@ -1150,11 +1166,12 @@ function renderSecciones() {
     const estado = !ren.length ? `<span class="sec-lista nada" title="Marca en cada sección si se renueva en cada emisión">Marca las secciones que cambian en cada emisión</span>`
       : ok === ren.length ? `<span class="sec-lista ok">✅ Lista: ${ok} de ${ren.length} actualizadas</span>`
       : `<span class="sec-lista warn">⚠ Faltan ${ren.length - ok}: ${ok} de ${ren.length} actualizadas</span>`;
-    return `<div class="sec-grupo">
-      <div class="sec-ghead"><div><span><b>${esc(g.nombre)}</b>${g.etiqueta ? ` <span class="chip">${esc(g.etiqueta)}</span>` : ""}</span>
-        <small class="muted">${g.proxima ? "Sale " + esc(fechaCorta(g.proxima)) : "Sin programar"}${g.ultima ? " · última emisión " + esc(fechaCorta(g.ultima)) : ""}</small></div>${estado}</div>
+    const abierto = abiertos.includes(g.id) || !!(q || t);
+    return `<details class="sec-grupo sec-pliega" data-gid="${g.id}" ${abierto ? "open" : ""}>
+      <summary class="sec-ghead"><div><span><b>${esc(g.nombre)}</b> <span class="muted">(${g.secciones.length})</span>${g.etiqueta ? ` <span class="chip">${esc(g.etiqueta)}</span>` : ""}</span>
+        <small class="muted">${g.proxima ? "Sale " + esc(fechaCorta(g.proxima)) : "Sin programar"}${g.ultima ? " · última emisión " + esc(fechaCorta(g.ultima)) : ""}</small></div>${estado}</summary>
       <div class="table">${SEC_HEAD}${items.length ? items.map((x) => secFila(x.s, { evento: g.nombre, fresca: x.fresca, n: x.n })).join("") : `<p class="empty">Este evento no tiene secciones.</p>`}</div>
-    </div>`;
+    </details>`;
   }).join("");
   const sin = S.secGrupos.sin_usar.map((id) => byId[id]).filter(pasa);
   let abierto = false; try { abierto = localStorage.getItem("hamna.secsin") === "1"; } catch {}
@@ -1162,7 +1179,18 @@ function renderSecciones() {
       <div class="table">${SEC_HEAD}${sin.map((s) => secFila(s)).join("")}</div></details>` : "";
   const nGr = S.secGrupos.grupos.length;
   $("#secSub").textContent = `${S.secciones.length} secciones · ${nGr} evento${nGr === 1 ? "" : "s"}${S.secGrupos.sin_usar.length ? ` · ${S.secGrupos.sin_usar.length} sin usar` : ""}`;
-  $("#secList").innerHTML = (html + sinHtml) || vacio;
+  const nG = S.secGrupos.grupos.length;
+  const barra = nG > 1 && !(q || t) ? `<div class="sec-plegar"><button type="button" class="btn sm ghost" data-plegar="1">▾ ${LG("Abrir todos", "Expand all")}</button><button type="button" class="btn sm ghost" data-plegar="0">▸ ${LG("Cerrar todos", "Collapse all")}</button></div>` : "";
+  $("#secList").innerHTML = html || sinHtml ? barra + html + sinHtml : vacio;
+  const guarda = () => {
+    if (q || t) return;   // lo abierto por una búsqueda no se recuerda
+    const ids = $$("#secList .sec-pliega").filter((d) => d.open).map((d) => +d.dataset.gid);
+    try { localStorage.setItem("hamna.secabiertos", JSON.stringify(ids)); } catch {}
+  };
+  $$("#secList .sec-pliega").forEach((d) => (d.ontoggle = guarda));
+  $$("#secList [data-plegar]").forEach((b) => (b.onclick = () => {
+    $$("#secList .sec-pliega").forEach((d) => (d.open = b.dataset.plegar === "1")); guarda();
+  }));
   const det = $("#secList .sec-sin");
   if (det) det.ontoggle = () => { try { localStorage.setItem("hamna.secsin", det.open ? "1" : "0"); } catch {} };
 }
