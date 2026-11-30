@@ -4641,41 +4641,49 @@ async function loadAvisosTab() {
   const nomGeneral = d.voz_avisos && d.voz_avisos.azure_voice ? anVozNombre(d.voz_avisos) : LG("la de Ajustes", "the one in Settings") + " (" + d.voz.nombre + ")";
   const nomTipo = (t) => ((d.voces_tipo || {})[t] ? anVozNombre(d.voces_tipo[t]) : LG("la de todos los avisos", "the one for all alerts"));
   const tituloTipo = (t) => { const n = (d.nombres_tipo || {})[t]; return n && n !== t ? `${n} (${t})` : t; };
+  const encendida = d.on && d.url;
+  const viaRed = dest === "red";
+  const host = String(d.url || "").replace(/^https?:\/\//, "").split("/")[0];
   box.innerHTML = `
-    <div class="card av-card">
-      <h3>📣 ${LG("Fuente de avisos", "Alerts feed")}: <span class="chip ${d.on && d.url ? "ok" : "warn"}">${estado}</span></h3>
-      ${d.url ? `<div class="meta" translate="no">${esc(d.url)}</div>` : ""}
-      ${d.on && d.url ? `<div class="meta">${LG(`Revisa cada ${d.cada_min} min`, `Checks every ${d.cada_min} min`)}${i.ultimo ? ` · ${LG("última vez", "last time")} ${esc(i.ultimo)} · ${esc(i.resultado)}` : ""}</div>`
-        : `<div class="meta">${admin ? LG("Se prende y se le pone la dirección en ", "Turn it on and set its address in ") + `<a href="#ajustes">${LG("Ajustes → Voz → Fuente de avisos", "Settings → Voice → Alerts feed")}</a>.`
-          : LG("Un administrador la prende en Ajustes → Voz.", "An administrator turns it on in Settings → Voice.")}</div>`}
-      <p class="muted">${LG("Los avisos van por la cola de los anuncios: esperan a que el canal esté libre, nunca interrumpen un evento y un aviso largo sale en tramos. Qué avisos hay y cuándo salen lo decide el servidor de la lista.",
-        "Alerts go through the announcement queue: they wait for a free channel, never interrupt an event, and a long alert goes out in parts. Which alerts there are and when they go out is decided by the list's server.")}</p>
+    ${encendida ? "" : `<div class="note warn">${!d.url ? LG("La fuente de avisos no tiene dirección.", "The alerts feed has no address.") : LG("La fuente de avisos está apagada.", "The alerts feed is off.")}
+      ${admin ? LG("Se prende y se le pone la dirección en ", "Turn it on and set its address in ") + `<a href="#ajustes">${LG("Ajustes → Voz → Fuente de avisos", "Settings → Voice → Alerts feed")}</a>.`
+        : LG("Un administrador la prende en Ajustes → Voz.", "An administrator turns it on in Settings → Voice.")}</div>`}
+    ${encendida ? `<div class="an-next"><span class="lbl">📣 ${LG("Fuente de avisos", "Alerts feed")}</span><b translate="no">${esc(host)}</b>
+      <span>${LG(`Revisa cada ${d.cada_min} min`, `Checks every ${d.cada_min} min`)}${i.ultimo ? ` · ${LG("última vez", "last time")} ${esc(i.ultimo)}` : ""}</span></div>` : ""}
+    <div class="cards av-cards">
+      <div class="card an-card ${encendida ? "" : "off"}">
+        <div class="an-top"><h3>📣 ${LG("Fuente de avisos", "Alerts feed")}</h3><span class="chip ${encendida ? "ok" : ""}">${estado}</span></div>
+        <div class="an-via"><span class="via rf on">📻 RF</span><span class="via net ${viaRed ? "on" : ""}">🌐 Net</span></div>
+        ${d.url ? `<div class="an-que">🌐 <span translate="no" title="${esc(d.url)}">${esc(String(d.url).replace(/^https:\/\//, "").slice(0, 70))}</span></div>` : ""}
+        ${i.resultado ? `<div class="meta">${LG("Última revisión", "Last check")}: ${esc(i.resultado)}</div>` : ""}
+        <div class="meta muted">${LG("Los avisos van por la cola de los anuncios: esperan a que el canal esté libre, nunca interrumpen un evento y un aviso largo sale en tramos. Qué avisos hay y cuándo salen lo decide el servidor de la lista.",
+          "Alerts go through the announcement queue: they wait for a free channel, never interrupt an event, and a long alert goes out in parts. Which alerts there are and when they go out is decided by the list's server.")}</div>
+        ${puede && d.url ? `<div class="actions"><button type="button" class="btn sm ro" id="avProbar">🔎 ${LG("Probar la fuente", "Test the feed")}</button></div><div id="avProbado" class="meta muted"></div>` : ""}
+      </div>
+      <div class="card an-card">
+        <div class="an-top"><h3>🎙 ${LG("Cómo se dicen", "How they are said")}</h3></div>
+        ${!puede ? `<div class="meta">🎙 ${LG("Todos los avisos", "All alerts")}: <span translate="no">${esc(nomGeneral)}</span></div>` +
+            d.tipos.map((t) => `<div class="meta">🎙 <b translate="no">${esc(tituloTipo(t))}</b>: <span translate="no">${esc(nomTipo(t))}</span></div>`).join("")
+          : d.voz.motor === "azure" ? `<label>${LG("Para", "For")}<select id="avPara"></select>
+            <small class="muted">${d.tipos.length ? LG("Los tipos salen de la lista de avisos (su catálogo «tipos» o el «tipo» de cada aviso). Un tipo sin voz propia sale con la de todos los avisos.", "The types come from the alerts list (its «tipos» catalog or each alert's «tipo»). A type without a voice of its own uses the one for all alerts.")
+              : LG("Cuando la lista mande avisos con «tipo» (clima espacial, satélites…), aquí se le podrá dar una voz a cada tipo.", "When the list sends alerts with a «tipo» (space weather, satellites…), each type can get its own voice here.")}</small></label>
+            <div id="avVozBox"></div>`
+          : `<p class="muted">${LG(`La voz es la de Ajustes (${esc(d.voz.nombre)}). Una voz propia para los avisos, como en los anuncios, es solo con Azure.`,
+            `The voice is the one in Settings (${esc(d.voz.nombre)}). A voice of their own, as in announcements, is only with Azure.`)}</p>`}
+        <label>${LG("Hasta dónde llegan", "How far they reach")}<select id="avDestino" ${puede && !d.sin_rf ? "" : "disabled"}>
+          <option value="red" ${dest === "red" ? "selected" : ""}>📻 RF + 🌐 Net — ${LG("este nodo y los enlazados (un aviso puede pedir solo RF)", "this node and the linked ones (an alert can ask for RF only)")}</option>
+          <option value="local" ${dest === "local" ? "selected" : ""}>📻 RF — ${LG("solo este nodo, aunque el aviso pida la red", "this node only, even if the alert asks for the network")}</option></select>
+          ${d.sin_rf ? `<small class="muted">${LG("Este nodo no tiene RF: todo sale por la red.", "This node has no RF: everything goes out over the network.")}</small>` : ""}</label>
+        ${puede ? `<div class="actions"><button type="button" class="btn sm ro" id="avEscuchar">▶ ${LG("Escuchar", "Listen")}</button><button type="button" class="btn sm primary" id="avGuardar">💾 ${LG("Guardar", "Save")}</button><span class="muted" id="avMsg"></span></div>
+          <audio id="avAudio" controls class="hidden" style="width:100%;margin-top:8px"></audio>`
+          : `<div class="meta muted">${LG("La voz y el destino los cambia un operador.", "An operator changes the voice and the reach.")}</div>`}
+      </div>
     </div>
-    <div class="card av-card">
-      <h3>🎙 ${LG("Cómo se dicen", "How they are said")}</h3>
-      ${!puede ? `<div class="meta">🎙 ${LG("Todos los avisos", "All alerts")}: <span translate="no">${esc(nomGeneral)}</span></div>` +
-          d.tipos.map((t) => `<div class="meta">🎙 <b translate="no">${esc(tituloTipo(t))}</b>: <span translate="no">${esc(nomTipo(t))}</span></div>`).join("")
-        : d.voz.motor === "azure" ? `<label>${LG("Para", "For")}<select id="avPara"></select>
-          <small>${d.tipos.length ? LG("Los tipos salen de la lista de avisos (su catálogo «tipos» o el «tipo» de cada aviso). Un tipo sin voz propia sale con la de todos los avisos.", "The types come from the alerts list (its «tipos» catalog or each alert's «tipo»). A type without a voice of its own uses the one for all alerts.")
-            : LG("Cuando la lista mande avisos con «tipo» (clima espacial, satélites…), aquí se le podrá dar una voz a cada tipo.", "When the list sends alerts with a «tipo» (space weather, satellites…), each type can get its own voice here.")}</small></label>
-          <div id="avVozBox"></div>`
-        : `<p class="muted">${LG(`La voz es la de Ajustes (${esc(d.voz.nombre)}). Una voz propia para los avisos, como en los anuncios, es solo con Azure.`,
-          `The voice is the one in Settings (${esc(d.voz.nombre)}). A voice of their own, as in announcements, is only with Azure.`)}</p>`}
-      <label>${LG("Hasta dónde llegan los avisos", "How far the alerts reach")}<select id="avDestino" ${puede && !d.sin_rf ? "" : "disabled"}>
-        <option value="red" ${dest === "red" ? "selected" : ""}>📻 RF + 🌐 Net — ${LG("este nodo y los enlazados (un aviso puede pedir solo RF)", "this node and the linked ones (an alert can ask for RF only)")}</option>
-        <option value="local" ${dest === "local" ? "selected" : ""}>📻 RF — ${LG("solo este nodo, aunque el aviso pida la red", "this node only, even if the alert asks for the network")}</option></select>
-        ${d.sin_rf ? `<small>${LG("Este nodo no tiene RF: todo sale por la red.", "This node has no RF: everything goes out over the network.")}</small>` : ""}</label>
-      ${puede ? `<div class="row gap wrap" style="margin-top:12px"><button type="button" class="btn" id="avEscuchar">▶ ${LG("Escuchar", "Listen")}</button><button type="button" class="btn primary" id="avGuardar">${LG("Guardar", "Save")}</button><span class="muted" id="avMsg"></span></div>
-        <audio id="avAudio" controls class="hidden" style="width:100%;margin-top:8px"></audio>`
-        : `<p class="muted">${LG("La voz y el destino los cambia un operador.", "An operator changes the voice and the reach.")}</p>`}
-    </div>
-    <div class="card av-card">
-      <h3>🕑 ${LG("Lo último que se dijo", "What was said last")}</h3>
+    <details class="an-logwrap" ${d.recientes.length ? "" : "open"}><summary>${LG("Bitácora de avisos", "Alerts log")} <span class="muted">(${d.recientes.length})</span></summary>
       ${d.recientes.length ? d.recientes.map((l) => `<div class="an-log-row ${esc(l.estado)}"><span class="when">${anFecha(l.cuando)}</span>
         <b translate="no">${esc(l.nombre.replace(/^Aviso · /, ""))}</b><span>${ESTADO[l.estado] || esc(l.estado)}</span>
         <small class="muted">${esc(anDetalle(l.detalle || ""))}</small></div>`).join("") : `<p class="muted">${LG("Todavía no ha salido ningún aviso.", "No alert has gone out yet.")}</p>`}
-      ${puede && d.url ? `<div class="row gap" style="margin-top:10px"><button type="button" class="btn" id="avProbar">${LG("Probar la fuente", "Test the feed")}</button></div><div id="avProbado" class="muted"></div>` : ""}
-    </div>`;
+    </details>`;
   if (!puede) return;
   // Voces: "" = todos los avisos; cada tipo, la suya ({} = la de todos los avisos). Se edita una a la vez con el panel
   // de voz de los anuncios; al cambiar de «Para» se guarda lo editado en `voces` y se pinta el panel del otro.
