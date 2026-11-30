@@ -10,6 +10,8 @@ versión 1):
                "vence": "2026-11-27T15:05:00Z",         UTC; pasado vence ya no sale
                "destino": "red",                        red (nodo y enlazados) | local (solo el radio); opcional.
                                                         Manda el ajuste de aquí: si está en local, todo sale local
+               "tipo": "satelites",                     opcional: a-z, 0-9, _ y - (hasta 30). Cada tipo que llega se
+                                                        anota y en Programación → Avisos se le puede dar su voz
                "repetir": {"veces": 2, "cada_min": 60}  opcional: cuántas veces y cada cuánto (de fábrica, una vez)
              }]}
 
@@ -32,6 +34,7 @@ import datetime as dt
 import json
 import logging
 import os
+import re
 import threading
 import time
 
@@ -43,6 +46,45 @@ CADA_MIN_RANGO = (1, 60)
 VECES_MAX = 10
 TEXTO_MAX = 2000
 ID_MAX = 120
+TIPOS_MAX = 20                      # tipos distintos que se recuerdan (los de la lista; más ya sería un error del servidor)
+_TIPO_RX = re.compile(r"^[a-z0-9_-]{1,30}$")
+
+
+def tipo_limpio(v):
+    """El tipo de un aviso, o "" si no trae o no es válido."""
+    t = str(v or "").strip().lower()
+    return t if _TIPO_RX.match(t) else ""
+
+
+def tipos_conocidos(cfg):
+    return [t for t in (cfg.get("avisos_tipos") or "").split(",") if tipo_limpio(t)]
+
+
+def voces_tipo(cfg):
+    """{tipo: voz} de Ajustes (avisos_voces_tipo); lo que no se entienda se ignora."""
+    try:
+        d = json.loads(cfg.get("avisos_voces_tipo") or "{}")
+    except ValueError:
+        return {}
+    return {t: v for t, v in d.items() if tipo_limpio(t) == t and isinstance(v, dict) and v.get("azure_voice")} \
+        if isinstance(d, dict) else {}
+
+
+def voz_de(a, cfg):
+    """La voz con que sale un aviso: la de su tipo, si no la de los avisos, si no None (la de Ajustes)."""
+    v = voces_tipo(cfg).get(a.get("tipo") or "")
+    if v:
+        return json.dumps(v, sort_keys=True)
+    return cfg.get("avisos_voz") or None
+
+
+def _anotar_tipos(buenos, cfg):
+    """Se recuerdan los tipos que llegan, para que en Programación → Avisos se les pueda dar voz."""
+    conocidos = tipos_conocidos(cfg)
+    nuevos = [t for t in dict.fromkeys(a["tipo"] for a in buenos if a["tipo"]) if t not in conocidos]
+    if nuevos and len(conocidos) < TIPOS_MAX:
+        settings.save({"avisos_tipos": ",".join((conocidos + nuevos)[:TIPOS_MAX])})
+        log.info("Fuente de avisos: tipos nuevos %s", ", ".join(nuevos))
 
 _lock = threading.Lock()
 _lock_estado = threading.Lock()     # avisos_estado.json: lo tocan el hilo de los avisos y el de los anuncios
@@ -105,7 +147,7 @@ def revisar_lista(datos, cfg, ahora=None):
             malos.append({"n": i, "id": aid[:ID_MAX], "motivo": motivo})
             continue
         rep = a.get("repetir") if isinstance(a.get("repetir"), dict) else {}
-        buenos.append({"id": aid, "texto": texto, "vence": vence,
+        buenos.append({"id": aid, "texto": texto, "vence": vence, "tipo": tipo_limpio(a.get("tipo")),
                        "destino": "local" if solo_local or a.get("destino") == "local" else "red",
                        "veces": _entero(rep.get("veces"), 1, 1, VECES_MAX),
                        "cada_min": _entero(rep.get("cada_min"), 30, 1, 1440)})
@@ -129,7 +171,7 @@ def _decir(a, cfg, listo):
     destino = "red" if cfg.get("sin_rf") else a["destino"]
     anuncios.emisor.start()
     return anuncios.emisor.encolar_audio({"clave": "aviso:" + a["id"], "nombre": "Aviso · " + a["id"][:60],
-                                          "texto": a["texto"], "voz": cfg.get("avisos_voz") or None, "tramos": True,
+                                          "texto": a["texto"], "voz": voz_de(a, cfg), "tramos": True,
                                           "al_aire": listo},
                                          "aviso", destino)
 
@@ -150,6 +192,7 @@ def revisar(cfg=None, ahora=None, decir=_decir):
             _info.update(ultimo=hora, resultado="error: {}".format(e)[:200])
         return 0
     buenos, malos = revisar_lista(datos, cfg, ahora)
+    _anotar_tipos(buenos, cfg)
     for m in malos:
         log.info("Fuente de avisos: descarto el aviso %s (%s)", m.get("id") or m["n"], m["motivo"])
     with _lock_estado:
@@ -208,7 +251,7 @@ def probar(url, cfg):
     estado = _cargar_estado()
     return {"estado": "ok", "nota": "{} aviso{} vigente{}".format(len(buenos), "" if len(buenos) == 1 else "s",
                                                                   "" if len(buenos) == 1 else "s"),
-            "avisos": [{"id": a["id"], "texto": a["texto"], "vence": a["vence"].strftime("%Y-%m-%d %H:%M") + " UTC",
+            "avisos": [{"id": a["id"], "tipo": a["tipo"], "texto": a["texto"], "vence": a["vence"].strftime("%Y-%m-%d %H:%M") + " UTC",
                         "destino": a["destino"], "veces": a["veces"], "cada_min": a["cada_min"],
                         "dichos": (estado.get(a["id"]) or {}).get("veces", 0)} for a in buenos],
             "descartados": malos}

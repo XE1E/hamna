@@ -1552,7 +1552,7 @@ $("#btnAvisosProbar").onclick = async () => {
   } catch (err) { out.textContent = "⚠ " + err.message; }
 };
 function avisosProbadoHtml(r) {
-  const fila = (a) => `<li><b translate="no">${esc(a.id)}</b> · ${LG("vence", "expires")} ${esc(a.vence)} · ${a.destino === "red" ? "RF + Net" : "RF"} · ${a.veces} ${LG(a.veces === 1 ? "vez" : "veces", a.veces === 1 ? "time" : "times")}${a.veces > 1 ? ` ${LG("cada", "every")} ${a.cada_min} min` : ""}${a.dichos ? ` · ${LG("ya dicho", "already said")} ${a.dichos}` : ""}<br><span translate="no">${esc(a.texto)}</span></li>`;
+  const fila = (a) => `<li><b translate="no">${esc(a.id)}</b>${a.tipo ? ` · <span translate="no">${esc(a.tipo)}</span>` : ""} · ${LG("vence", "expires")} ${esc(a.vence)} · ${a.destino === "red" ? "RF + Net" : "RF"} · ${a.veces} ${LG(a.veces === 1 ? "vez" : "veces", a.veces === 1 ? "time" : "times")}${a.veces > 1 ? ` ${LG("cada", "every")} ${a.cada_min} min` : ""}${a.dichos ? ` · ${LG("ya dicho", "already said")} ${a.dichos}` : ""}<br><span translate="no">${esc(a.texto)}</span></li>`;
   return `<p>${r.estado === "error" ? "⚠ " : "✓ "}${esc(r.nota)}</p>` +
     (r.avisos.length ? `<ul>${r.avisos.map(fila).join("")}</ul>` : "") +
     (r.descartados.length ? `<p>${LG("Descartados", "Discarded")}: ${r.descartados.map((m) => esc((m.id || "#" + m.n) + " (" + m.motivo + ")")).join(", ")}</p>` : "");
@@ -4637,6 +4637,8 @@ async function loadAvisosTab() {
   const estado = !d.url ? LG("Sin dirección", "No address") : d.on ? LG("Encendida", "On") : LG("Apagada", "Off");
   const dest = d.sin_rf ? "red" : d.destino;
   const ESTADO = { ok: "✓ " + LG("Salió", "Went out"), saltado: "⚠ " + LG("Saltado", "Skipped"), error: "✗ Error" };
+  const nomGeneral = d.voz_avisos && d.voz_avisos.azure_voice ? anVozNombre(d.voz_avisos) : LG("la de Ajustes", "the one in Settings") + " (" + d.voz.nombre + ")";
+  const nomTipo = (t) => ((d.voces_tipo || {})[t] ? anVozNombre(d.voces_tipo[t]) : LG("la de todos los avisos", "the one for all alerts"));
   box.innerHTML = `
     <div class="card av-card">
       <h3>📣 ${LG("Fuente de avisos", "Alerts feed")}: <span class="chip ${d.on && d.url ? "ok" : "warn"}">${estado}</span></h3>
@@ -4649,12 +4651,12 @@ async function loadAvisosTab() {
     </div>
     <div class="card av-card">
       <h3>🎙 ${LG("Cómo se dicen", "How they are said")}</h3>
-      ${!puede ? `<div class="meta">🎙 ${LG("Voz", "Voice")}: <span translate="no">${esc(d.voz_avisos && d.voz_avisos.azure_voice ? anVozNombre(d.voz_avisos) : LG("la de Ajustes", "the one in Settings") + " (" + d.voz.nombre + ")")}</span></div>`
-        : d.voz.motor === "azure" ? `<details class="an-vozsel" id="anVozSel" open><summary>🎙 ${LG("Voz", "Voice")}: <span id="anVozRes"></span></summary>
-        <div class="grid2"><label>${LG("Voz", "Voice")}<select id="anVozV"><option value="">${LG("La de Ajustes", "The one in Settings")}</option></select></label>
-          <label>${LG("Estilo", "Style")}<select id="anVozE"><option value="general">general</option></select></label>
-          <label>${LG("Velocidad (%)", "Speed (%)")}<input id="anVozR" type="number" min="50" max="200"></label>
-          <label>${LG("Tono (Hz)", "Pitch (Hz)")}<input id="anVozP" type="number" min="-50" max="50"></label></div></details>`
+      ${!puede ? `<div class="meta">🎙 ${LG("Todos los avisos", "All alerts")}: <span translate="no">${esc(nomGeneral)}</span></div>` +
+          d.tipos.map((t) => `<div class="meta">🎙 ${LG("Tipo", "Type")} <b translate="no">${esc(t)}</b>: <span translate="no">${esc(nomTipo(t))}</span></div>`).join("")
+        : d.voz.motor === "azure" ? `<label>${LG("Para", "For")}<select id="avPara"></select>
+          <small>${d.tipos.length ? LG("Los tipos salen de la lista de avisos (su campo «tipo»). Un tipo sin voz propia sale con la de todos los avisos.", "The types come from the alerts list (its «tipo» field). A type without a voice of its own uses the one for all alerts.")
+            : LG("Cuando la lista mande avisos con «tipo» (clima espacial, satélites…), aquí se le podrá dar una voz a cada tipo.", "When the list sends alerts with a «tipo» (space weather, satellites…), each type can get its own voice here.")}</small></label>
+          <div id="avVozBox"></div>`
         : `<p class="muted">${LG(`La voz es la de Ajustes (${esc(d.voz.nombre)}). Una voz propia para los avisos, como en los anuncios, es solo con Azure.`,
           `The voice is the one in Settings (${esc(d.voz.nombre)}). A voice of their own, as in announcements, is only with Azure.`)}</p>`}
       <label>${LG("Hasta dónde llegan los avisos", "How far the alerts reach")}<select id="avDestino" ${puede && !d.sin_rf ? "" : "disabled"}>
@@ -4672,16 +4674,49 @@ async function loadAvisosTab() {
         <small class="muted">${esc(anDetalle(l.detalle || ""))}</small></div>`).join("") : `<p class="muted">${LG("Todavía no ha salido ningún aviso.", "No alert has gone out yet.")}</p>`}
       ${puede && d.url ? `<div class="row gap" style="margin-top:10px"><button type="button" class="btn" id="avProbar">${LG("Probar la fuente", "Test the feed")}</button></div><div id="avProbado" class="muted"></div>` : ""}
     </div>`;
-  const ed = { voz: Object.assign({}, d.voz_avisos || {}) };
   if (!puede) return;
-  if ($("#anVozSel")) anVozPanel(ed, d);
+  // Voces: "" = todos los avisos; cada tipo, la suya ({} = la de todos los avisos). Se edita una a la vez con el panel
+  // de voz de los anuncios; al cambiar de «Para» se guarda lo editado en `voces` y se pinta el panel del otro.
+  const voces = { "": Object.assign({}, d.voz_avisos || {}) };
+  d.tipos.forEach((t) => { voces[t] = Object.assign({}, (d.voces_tipo || {})[t] || {}); });
+  let para = "";
+  const ed = { voz: Object.assign({}, voces[""]) };
+  const pintarPara = () => {
+    const sel = $("#avPara"); if (!sel) return;
+    const resumen = (t) => (voces[t] && voces[t].azure_voice ? anVozNombre(voces[t]) : t ? LG("la de todos los avisos", "the one for all alerts") : LG("la de Ajustes", "the one in Settings"));
+    sel.innerHTML = `<option value="">${LG("Todos los avisos", "All alerts")} · ${esc(resumen(""))}</option>` +
+      d.tipos.map((t) => `<option value="${esc(t)}" ${t === para ? "selected" : ""}>${LG("Tipo", "Type")} «${esc(t)}» · ${esc(resumen(t))}</option>`).join("");
+  };
+  const pintarVoz = () => {
+    const box = $("#avVozBox"); if (!box) return;
+    box.innerHTML = `<details class="an-vozsel" id="anVozSel" open><summary>🎙 ${LG("Voz", "Voice")}: <span id="anVozRes"></span></summary>
+      <div class="grid2"><label>${LG("Voz", "Voice")}<select id="anVozV"><option value=""></option></select></label>
+        <label>${LG("Estilo", "Style")}<select id="anVozE"><option value="general">general</option></select></label>
+        <label>${LG("Velocidad (%)", "Speed (%)")}<input id="anVozR" type="number" min="50" max="200"></label>
+        <label>${LG("Tono (Hz)", "Pitch (Hz)")}<input id="anVozP" type="number" min="-50" max="50"></label></div></details>`;
+    // en un tipo, «seguir la base» es seguir la voz de todos los avisos (o la de Ajustes si esa tampoco hay)
+    const base = para && voces[""].azure_voice ? voces[""] : d.voz.ajustes;
+    anVozPanel(ed, { voz: Object.assign({}, d.voz, { ajustes: base }) }, para ? LG("La de todos los avisos", "The one for all alerts") : LG("La de Ajustes", "The one in Settings"));
+  };
+  const guardarPara = () => { voces[para] = anVozDatos(ed); };
+  if ($("#avPara")) {
+    pintarPara(); pintarVoz();
+    $("#avPara").onchange = (e) => { guardarPara(); para = e.target.value; ed.voz = Object.assign({}, voces[para] || {}); pintarPara(); pintarVoz(); };
+  }
   $("#avEscuchar").onclick = async () => {
     const b = $("#avEscuchar"); busy(b, true, LG("Generando…", "Generating…"));
-    try { const r = await api("api/anuncios/voz", { method: "POST", json: { texto: AV_PRUEBA, voz: anVozDatos(ed) } }); $("#avMsg").textContent = fmt(r.duracion);
+    const v = anVozDatos(ed), voz = v.azure_voice ? v : para ? voces[""] : {};
+    try { const r = await api("api/anuncios/voz", { method: "POST", json: { texto: AV_PRUEBA, voz } }); $("#avMsg").textContent = fmt(r.duracion);
       const au = $("#avAudio"); au.src = r.url; au.classList.remove("hidden"); au.play().catch(() => {}); }
     catch (e) { toast(e.message, true); } finally { busy(b, false); }
   };
-  $("#avGuardar").onclick = () => run(() => api("api/fuente-avisos", { method: "PUT", json: { voz: anVozDatos(ed), destino: $("#avDestino").value } }), LG("Avisos guardados", "Alerts saved"));
+  $("#avGuardar").onclick = async () => {
+    if ($("#avPara")) guardarPara();
+    const vt = {}; d.tipos.forEach((t) => { vt[t] = voces[t] || {}; });
+    await run(() => api("api/fuente-avisos", { method: "PUT", json: Object.assign({ destino: $("#avDestino").value },
+      $("#avPara") ? { voz: voces[""], voces_tipo: vt } : {}) }), LG("Avisos guardados", "Alerts saved"));
+    if ($("#avPara")) pintarPara();
+  };
   if ($("#avProbar")) $("#avProbar").onclick = async () => {
     const out = $("#avProbado"); out.textContent = LG("Probando…", "Testing…");
     try { out.innerHTML = avisosProbadoHtml(await api("api/fuente-avisos/probar", { method: "POST", json: {} })); }
@@ -4706,13 +4741,14 @@ function anVozDatos(ed) {
   return v.azure_voice ? { azure_voice: v.azure_voice, azure_style: v.azure_style || "general",
     azure_rate: +v.azure_rate || 100, azure_pitch: +v.azure_pitch || 0 } : {};
 }
-async function anVozPanel(ed, d) {
+async function anVozPanel(ed, d, etq) {
+  etq = etq || LG("La de Ajustes", "The one in Settings");
   // Estilo, velocidad y tono se pueden cambiar también con la voz de Ajustes: si algo es distinto
   // de Ajustes se guarda como voz propia del anuncio; si todo es igual, el anuncio sigue a Ajustes.
   const base = d.voz.ajustes || {}, selV = $("#anVozV"), selE = $("#anVozE"), r = $("#anVozR"), p = $("#anVozP");
   const bV = base.azure_voice || "es-MX-DaliaNeural", bE = base.azure_style || "general", bR = +base.azure_rate || 100, bP = +base.azure_pitch || 0;
   const baseNom = anVozNombre({ azure_voice: bV, azure_style: bE, azure_rate: bR, azure_pitch: bP });
-  const res = () => { $("#anVozRes").textContent = ed.voz.azure_voice ? anVozNombre(ed.voz) : LG("la de Ajustes", "the one in Settings") + " (" + baseNom + ")"; };
+  const res = () => { $("#anVozRes").textContent = ed.voz.azure_voice ? anVozNombre(ed.voz) : etq.charAt(0).toLowerCase() + etq.slice(1) + " (" + baseNom + ")"; };
   const estilos = (quiero) => {
     const v = (S.anVoces || []).find((x) => x.name === (selV.value || bV));
     const lista = ["general"].concat((v && v.styles) || []).concat(quiero && quiero !== "general" ? [quiero] : []);
@@ -4736,7 +4772,7 @@ async function anVozPanel(ed, d) {
     try { S.anVoces = (await api("api/anuncios/voces")).voces; } catch (e) { toast(e.message, true); S.anVoces = null; return; }
   }
   const lista = S.anVoces;
-  selV.innerHTML = `<option value="">${LG("La de Ajustes", "The one in Settings")} (${esc(baseNom)})</option>` + lista.map((v) =>
+  selV.innerHTML = `<option value="">${esc(etq)} (${esc(baseNom)})</option>` + lista.map((v) =>
     `<option value="${esc(v.name)}" ${v.name === ya ? "selected" : ""}>${esc(v.display)} · ${esc(v.locale)} · ${esc(LG(v.gender, { Female: "Female", Male: "Male" }[v.gender] || v.gender))}</option>`).join("") +
     (ya && !lista.some((v) => v.name === ya) ? `<option value="${esc(ya)}" selected>⚠ ${esc(ya)} (${LG("ya no existe", "no longer exists")})</option>` : "");
   estilos(ed.voz.azure_style || bE);

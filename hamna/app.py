@@ -2015,6 +2015,8 @@ def fuente_avisos(req):
     return jsonr({"on": bool(cfg.get("avisos_on")), "url": cfg.get("avisos_url") or "",
                   "cada_min": cfg.get("avisos_cada_min"), "destino": cfg.get("avisos_destino") or "red",
                   "sin_rf": bool(cfg.get("sin_rf")), "voz_avisos": anuncios.voz_limpia(cfg.get("avisos_voz") or ""),
+                  "tipos": list(dict.fromkeys(avisos.tipos_conocidos(cfg) + list(avisos.voces_tipo(cfg)))),
+                  "voces_tipo": avisos.voces_tipo(cfg),
                   "voz": {"motor": eng, "nombre": tts.NOMBRES.get(eng, eng), "lista": tts.configurado(eng, cfg),
                           "ajustes": {k: cfg.get(k) for k in anuncios.VOZ_KEYS}},
                   "info": avisos.info(), "recientes": avisos.recientes()})
@@ -2022,12 +2024,24 @@ def fuente_avisos(req):
 
 @app.route("/api/fuente-avisos", ("PUT",), rol="operador")
 def fuente_avisos_guardar(req):
-    """La voz de los avisos ({} = la de Ajustes) y hasta dónde llegan."""
+    """La voz de los avisos ({} = la de Ajustes), la de cada tipo ({} = la de los avisos) y hasta dónde llegan."""
+    from . import avisos
     b = req.json()
     upd = {}
     if "voz" in b:
         voz = anuncios.voz_limpia(b.get("voz") or {})
         upd["avisos_voz"] = json.dumps(voz, sort_keys=True) if voz else ""
+    if "voces_tipo" in b:
+        if not isinstance(b["voces_tipo"], dict) or len(b["voces_tipo"]) > avisos.TIPOS_MAX:
+            raise ValueError("Voces por tipo inválidas")
+        vt = {}
+        for t, v in b["voces_tipo"].items():
+            if avisos.tipo_limpio(t) != t:
+                raise ValueError("Tipo de aviso inválido: {}".format(str(t)[:40]))
+            v = anuncios.voz_limpia(v or {})
+            if v:
+                vt[t] = v
+        upd["avisos_voces_tipo"] = json.dumps(vt, sort_keys=True) if vt else ""
     if "destino" in b:
         if b["destino"] not in ("red", "local"):
             raise ValueError("Destino inválido")
