@@ -8,7 +8,7 @@
 <link rel="apple-touch-icon" href="static/icon-180.png">
 <link rel="manifest" href="static/manifest.webmanifest">
 <meta name="theme-color" content="#0f1a33">
-<link rel="stylesheet" href="static/app.css?v=1.58.0">
+<link rel="stylesheet" href="static/app.css?v=1.59.0">
 </head>
 <body>
 
@@ -266,6 +266,7 @@
           <button data-set="audio">Nivel de audio</button>
           <button data-set="grabacion">Grabación</button>
           <button data-set="usuarios">Usuarios</button>
+          <button data-set="celulares" id="setNavCel">Celulares</button>
           <button data-set="avisos">Avisos</button>
           <button data-set="respaldo">Respaldo</button>
           <button data-set="sistema">Sistema</button>
@@ -555,6 +556,12 @@
             <div id="allSessions" class="slist"></div>
           </fieldset>
 
+          <fieldset data-set="celulares" class="hidden">
+            <legend>Acceso desde el celular</legend>
+            <p class="muted" style="margin-top:0">Usuarios que entran al nodo con una aplicación (QSO One, DVSwitch Mobile, iaxRpt, Zoiper). Cada quien tiene su usuario y contraseña. No son los usuarios de esta página. Se aplica al momento, sin reiniciar Asterisk ni cortar a nadie.</p>
+            <div id="movBox"><p class="muted">Cargando…</p></div>
+          </fieldset>
+
           <fieldset data-set="respaldo" class="hidden">
             <legend>Respaldo</legend>
             <div class="subtabs" id="bkTabs">
@@ -731,7 +738,7 @@
 </div>
 <div class="toast hidden" id="toast"></div>
 
-<script src="static/i18n.js?v=1.58.0"></script>
-<script src="static/app.js?v=1.58.0"></script>
+<script src="static/i18n.js?v=1.59.0"></script>
+<script src="static/app.js?v=1.59.0"></script>
 </body>
 </html>

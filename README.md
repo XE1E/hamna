@@ -408,6 +408,16 @@ With **"The bot answers commands"** turned on (Settings → Alerts) (on only one
 6. Asterisk's **AMI (port 5038)** must not be reachable from the internet: **Health** warns if it listens beyond 127.0.0.1.
 
 
+### Mobile access (QSO One, DVSwitch Mobile, iaxRpt, Zoiper)
+
+**Settings → Mobile access** (AllStar nodes, administrators only) manages the people who connect to the node with an app over IAX2. They aren't the users of the page.
+
+- **Radio** (context `iaxrpt`): apps with a PTT button — QSO One (*Networks → IAX Direct*), DVSwitch Mobile (IAXRpt mode), iaxRpt. **Phone** (context `iax-client`): Zoiper and DVSwitch Mobile in phone mode; they show up as `CALLSIGN-P`. Changing the type keeps the password.
+- Each person has a callsign (shown on the Dashboard), a case-sensitive username and a password. **📱** shows their connection details, ready to copy and send over a private channel.
+- **Node address**: the address and UDP port people enter in their app. The router must forward that port to Asterisk's (`bindport` in iax.conf, normally UDP 4569).
+- On ASL3 they're saved in `custom/iax/iaxrpt-users.conf` and `iaxclient-users.conf`; on nodes without those templates (HamVOIP, ASL2), at the end of `iax.conf`. Only that user's section changes. A copy is kept first in the data folder (`iax/`, the last 10 of each file), and the change is applied with `iax2 reload`, which doesn't restart Asterisk or drop anyone. If Asterisk doesn't load it, the previous files are put back.
+- These users can transmit through your node and bypass the allow and deny lists: only give access to licensed hams. A deleted user who is connected stays until they disconnect. Asterisk stores these passwords in plain text, and they aren't included in the page's backups.
+
 ### Cron
 
 The **Cron** tab shows and edits the node's scheduled tasks: the crontab of asterisk (and of other users who have one), and on IRLP `custom/custom.crons` (repeater's crontab is rebuilt by itself every day at 3:00 from `irlp.crons` + `custom.crons`). **root**'s crontab, `/etc/crontab` and `/etc/cron.d` are shown read-only: root's is edited on the node with `crontab -e`.
@@ -936,6 +946,16 @@ Con **"El bot responde comandos"** activado (Ajustes → Avisos) (solo en un nod
 4. Trata cada respaldo como secreto: lleva todas las claves. O hazlo **🔑 sin claves** (Ajustes → Respaldo: una casilla en la descarga y una por destino del respaldo automático, marcada de fábrica para la nube y Telegram): no lleva las claves de los servicios ni el acceso a la nube, y al restaurarlo el nodo conserva las suyas. La `secret_key` del nodo nunca va en un respaldo.
 5. Baja la etiqueta del release, revisa su SHA-256 (en las notas del release) y lee `install.sh` en lugar de `curl | sudo bash`.
 6. El **AMI de Asterisk (puerto 5038)** no debe verse desde internet: **Salud** avisa si escucha fuera de 127.0.0.1.
+
+### Acceso desde el celular (QSO One, DVSwitch Mobile, iaxRpt, Zoiper)
+
+**Ajustes → Celulares** (nodos AllStar, solo administradores) maneja a las personas que entran al nodo con una aplicación por IAX2. No son los usuarios de la página.
+
+- **Radio** (contexto `iaxrpt`): aplicaciones con botón de PTT — QSO One (*Networks → IAX Direct*), DVSwitch Mobile (modo IAXRpt), iaxRpt. **Teléfono** (contexto `iax-client`): Zoiper y DVSwitch Mobile en modo teléfono; aparecen como `INDICATIVO-P`. Al cambiar el tipo se conserva la contraseña.
+- Cada persona tiene su indicativo (el que se ve en el Dashboard), su usuario (distingue mayúsculas) y su contraseña. **📱** muestra sus datos de conexión, listos para copiar y mandar por un medio privado.
+- **Dirección del nodo**: la dirección y el puerto UDP que cada quien pone en su aplicación. El router debe mandar ese puerto al de Asterisk (`bindport` en iax.conf, normalmente UDP 4569).
+- En ASL3 se guardan en `custom/iax/iaxrpt-users.conf` e `iaxclient-users.conf`; en nodos sin esas plantillas (HamVOIP, ASL2), al final de `iax.conf`. Solo cambia la sección de ese usuario. Antes se guarda una copia en la carpeta de datos (`iax/`, las últimas 10 de cada archivo) y se aplica con `iax2 reload`, que no reinicia Asterisk ni corta a nadie. Si Asterisk no lo carga, se regresan los archivos anteriores.
+- Estos usuarios pueden transmitir por tu nodo y no pasan por las listas de permitidos y bloqueados: da acceso solo a radioaficionados con licencia. Si borras a alguien que está conectado, sigue hasta que se desconecte. Asterisk guarda estas contraseñas sin cifrar, y no van en los respaldos de la página.
 
 ### Cron
 

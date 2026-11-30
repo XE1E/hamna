@@ -25,6 +25,9 @@
     jueves: "Thursday", viernes: "Friday", "sábado": "Saturday" };
 
   const D = {
+    "Celulares": "Mobile access", "Acceso desde el celular": "Access from mobile apps",
+    "Usuarios que entran al nodo con una aplicación (QSO One, DVSwitch Mobile, iaxRpt, Zoiper). Cada quien tiene su usuario y contraseña. No son los usuarios de esta página. Se aplica al momento, sin reiniciar Asterisk ni cortar a nadie.":
+      "People who connect to the node with an app (QSO One, DVSwitch Mobile, iaxRpt, Zoiper). Each one has their own username and password. These aren't the users of this page. Changes apply right away, without restarting Asterisk or dropping anyone.",
     "🎛 Permitir que el hub controle este nodo desde su bot de Telegram (conexiones, anuncios, salud…). Quién puede hacerlo lo decide el administrador del hub, nodo por nodo.": "🎛 Let the hub control this node from its Telegram bot (connections, announcements, health…). Who can do it is decided by the hub's administrator, node by node.",
     // Programación → Eventos | Anuncios
     "📅 Eventos": "📅 Events", "📢 Anuncios": "📢 Announcements", "🔑 Sin claves": "🔑 Without keys", "(recomendado)": "(recommended)", "(si es otro nodo tuyo, déjalo con claves: así se puede restaurar completo)": "(if it's another node of yours, keep the keys: that way it can be fully restored)", "(voz, Telegram, códigos y acceso a la nube; al restaurarlo, el nodo conserva las suyas)": "(voice, Telegram, codes and cloud access; when restored, the node keeps its own)", "📚 Biblioteca": "📚 Library", "Buscar por nombre, notas o texto": "Search by name, notes or text", "Más recientes": "Most recent", "Por nombre": "By name", "＋ Agregar": "＋ Add", "📄 Cargar varios .txt": "📄 Load several .txt", "Una entrada por archivo, con el nombre del archivo": "One entry per file, named after the file", "Ordenar": "Sort", "＋ Nuevo anuncio": "＋ New announcement",
