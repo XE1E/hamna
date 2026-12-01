@@ -624,6 +624,8 @@
     "🗣 Decirlo con voz en el radio de este nodo (con la voz de Ajustes → Voz; espera canal libre y no sale a los enlaces; no en un nodo «sin radio propio»)": "🗣 Say it by voice on this node's radio (with the voice in Settings → Voice; it waits for a clear channel and isn't sent to the links; not on a node «without its own radio»)",
     "✈️ Mandarlo por Telegram (al chat de Ajustes → Avisos)": "✈️ Send it by Telegram (to the chat in Settings → Notifications)",
     "Qué y con qué frase": "What and with which phrase",
+    "(al desconectar). Salen de la lista de nodos de AllStar; lo que no se sepa se quita solo. La voz dice los números de nodo dígito por dígito. Vacío = la frase de fábrica.":
+      "(on disconnect). They come from the AllStar node list; what isn't known is dropped. The voice says node numbers digit by digit. Empty = the default phrase.",
     "↘ Otro nodo se conectó al mío": "↘ Another node connected to mine",
     "↗ Mi nodo se conectó a otro": "↗ My node connected to another",
     "🔌 Se desconectó un nodo (entrante o saliente)": "🔌 A node disconnected (incoming or outgoing)",

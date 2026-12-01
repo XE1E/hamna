@@ -141,15 +141,26 @@ def _respaldar():
 def _escribir(texto):
     """Escribe rpt.conf (con _lock tomado): guarda la configuración cargada en Asterisk, una copia
     con fecha y cambia el archivo de un jalón. Devuelve la ruta de la copia."""
-    if not pendiente() or not os.path.exists(SEGURO):
-        shutil.copy2(RPT_CONF, SEGURO)  # lo que Asterisk tiene cargado: a esto se regresa si algo falla
+    if not pendiente() or not _seguro_vale(_asterisk_arranque()):
+        # lo que Asterisk tiene cargado: a esto se regresa si algo falla (su fecha es la de la copia)
+        shutil.copyfile(RPT_CONF, SEGURO)
+        shutil.copymode(RPT_CONF, SEGURO)
     copia = _respaldar()
     tmp = RPT_CONF + ".hamna-tmp"
-    with open(tmp, "w", encoding="utf-8", newline="") as f:
-        f.write(texto)
+    with open(tmp, "w", encoding="utf-8", errors="surrogateescape", newline="") as f:
+        f.write(texto)              # surrogateescape: lo que no es UTF-8 (comentarios en Latin-1) queda igual
     shutil.copymode(RPT_CONF, tmp)
     os.replace(tmp, RPT_CONF)
     return copia
+
+
+def _seguro_vale(arranque):
+    """¿SEGURO se guardó después de que arrancó Asterisk? Si alguien lo reinició por fuera de HAMNA, la copia
+    quedó vieja y no es la configuración con la que corre."""
+    try:
+        return arranque is None or os.path.getmtime(SEGURO) > arranque
+    except OSError:
+        return False
 
 
 def _asterisk_arranque():
@@ -265,6 +276,7 @@ def aplicar(cfg, usuario):
             if engine.busy() or anuncios.emisor.al_aire():
                 raise RuntimeError("Lleva más de 3 h algo al aire: no reinicié Asterisk")
             _aplicar.update(mensaje="Reiniciando Asterisk…")
+            seguro = os.path.exists(SEGURO) and _seguro_vale(_asterisk_arranque())     # antes de reiniciarlo
             log.warning("%s reinicia Asterisk para aplicar los cambios de rpt.conf", usuario)
             _reiniciar()
             if _nodo_arriba(nodo):
@@ -275,9 +287,10 @@ def aplicar(cfg, usuario):
                 except OSError:
                     pass
                 return
-            if not os.path.exists(SEGURO):
+            if not seguro:
                 raise RuntimeError("El nodo {} no volvió después de reiniciar y no hay copia para regresar".format(nodo))
-            shutil.copy2(SEGURO, RPT_CONF)
+            _respaldar()                # lo que se quita puede traer cambios hechos a mano
+            shutil.copyfile(SEGURO, RPT_CONF)
             log.error("El nodo %s no volvió: se regresó la configuración anterior", nodo)
             _reiniciar()
             ok = _nodo_arriba(nodo)
