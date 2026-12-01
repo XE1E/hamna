@@ -2203,6 +2203,7 @@ def fuente_avisos(req):
     return jsonr({"on": bool(cfg.get("avisos_on")),
                   "url": avisos.url_visible(cfg.get("avisos_url"), req.user.get("rol")),
                   "cada_min": cfg.get("avisos_cada_min"), "destino": cfg.get("avisos_destino") or "red",
+                  "enlace": _enlace_o_nada(cfg.get("avisos_enlace")),
                   "sin_rf": bool(cfg.get("sin_rf")), "voz_avisos": anuncios.voz_limpia(cfg.get("avisos_voz") or ""),
                   "tipos": list(dict.fromkeys(avisos.tipos_conocidos(cfg) + list(avisos.voces_tipo(cfg)))),
                   "nombres_tipo": avisos.nombres_tipo(cfg),
@@ -2210,6 +2211,13 @@ def fuente_avisos(req):
                   "voz": {"motor": eng, "nombre": tts.NOMBRES.get(eng, eng), "lista": tts.configurado(eng, cfg),
                           "ajustes": {k: cfg.get(k) for k in anuncios.VOZ_KEYS}},
                   "info": avisos.info(), "recientes": avisos.recientes()})
+
+
+def _enlace_o_nada(v):
+    try:
+        return links.enlace_limpio(v or "")
+    except ValueError:
+        return {}
 
 
 @app.route("/api/fuente-avisos", ("PUT",), rol="operador")
@@ -2236,6 +2244,9 @@ def fuente_avisos_guardar(req):
         if b["destino"] not in ("red", "local"):
             raise ValueError("Destino inválido")
         upd["avisos_destino"] = b["destino"]
+    if "enlace" in b:
+        en = links.enlace_limpio(b.get("enlace") or {})
+        upd["avisos_enlace"] = json.dumps(en, sort_keys=True) if en else ""
     if upd:
         settings.save(upd)
         log.info("%s cambió la voz o el destino de los avisos: %s", req.user["usuario"], upd)

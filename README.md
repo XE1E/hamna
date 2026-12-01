@@ -302,6 +302,8 @@ Between segments the PTT is released for the pause, and the next segment can sta
 
 **Own connections for a schedule** (Programación → 🔗 on the card): a schedule can use **the event's** connections (as always) or **its own**, with the same form. That way the same bulletin can link to one hub on Mondays and to another on Thursdays without duplicating the event. *Copy the event's* starts from them. Own connections only apply when that schedule starts the event; started by hand, the event uses its own.
 
+**Connection for an announcement or for the alerts** (the announcement editor → *Where*, and Programación → 📣 Alerts → *How they are said*): 🔗 *Connect to another node before saying it*. When it's its turn and the channel is clear, it connects to that node (ASL with its mode, or IRLP), waits a few seconds for the link to settle and for the channel to clear again (up to 2 min), says it and, if *Disconnect when finished* is checked, disconnects that node. It only undoes what it did: if the node was already connected to that one (or IRLP was connected to another), it doesn't connect or disconnect anything. There's no *disconnect all* here, so an announcement never cuts a QSO. It only applies when it goes out over 🌐 Net; the log says what it did (🔗 connected to… / already connected…).
+
 ### Live listening
 
 With the **🔊** speaker on the bottom card (next to the counter) you can listen to the node from the page, on a computer or phone: what HAMNA transmits, the members' check-ins and the linked nodes. It arrives with a 1 to 2 second delay, in radio quality (8 kHz), using about 64 kbps per listener. Up to 8 people can listen at once; any user, even read-only.
@@ -852,6 +854,8 @@ Entre tramos el PTT se suelta durante la pausa, y el tramo siguiente puede empez
 "N min antes" se adelanta solo cuando el evento está programado; si lo lanzas a mano, se hace al iniciar. Las de "al terminar" corren también si detienes el evento.
 
 **Conexiones propias de una programación** (Programación → 🔗 en la tarjeta): una programación puede usar las conexiones **del evento** (como siempre) o **propias**, con el mismo formulario. Así el mismo boletín se enlaza los lunes a un hub y los jueves a otro sin duplicar el evento. *Copiar las del evento* parte de ellas. Las propias solo valen cuando esa programación lanza el evento; a mano, el evento usa las suyas.
+
+**Conexión de un anuncio o de los avisos** (el editor del anuncio → *Dónde*, y Programación → 📣 Avisos → *Cómo se dicen*): 🔗 *Conectar a otro nodo antes de decirlo*. Cuando le toca y el canal está libre, conecta a ese nodo (ASL con su modo, o IRLP), espera unos segundos a que el enlace quede y a que el canal vuelva a estar libre (hasta 2 min), lo dice y, si está marcado *Desconectar al terminar*, desconecta ese nodo. Solo deshace lo que hizo: si el nodo ya estaba conectado a ese (o IRLP estaba conectado a otro), no conecta ni desconecta nada. Aquí no hay *desconectar todo*, para que un anuncio nunca corte un QSO. Solo aplica cuando sale por 🌐 Net; la bitácora dice qué hizo (🔗 conectó a… / ya estaba conectado…).
 
 ### Escuchar en vivo
 

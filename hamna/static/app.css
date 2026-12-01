@@ -1005,6 +1005,10 @@ body.rol-lectura .fav-tab { pointer-events: auto; }
 /* Programación → Avisos: mismas piezas que Anuncios (an-next, an-card, an-logwrap) */
 .av-cards .an-card > label { display: block; margin-top: 10px; }
 .av-cards .an-card h3 { white-space: normal; }
+/* Conexión temporal de un anuncio o de los avisos (#14) */
+.enl { margin-top: 10px; }
+.enl-campos { margin: 4px 0 0 26px; }
+.enl-campos small { display: block; margin-top: 4px; }
 .an-logwrap .an-log-row .when { font-size: .88rem; font-weight: 400; letter-spacing: 0; }
 .an-logwrap { margin-top: 18px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 18px; }
 .an-logwrap summary { cursor: pointer; font-weight: 700; }
