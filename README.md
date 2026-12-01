@@ -172,6 +172,7 @@ On the page, the version tag next to "HAMNA Web" turns **green** when you're up 
 - The card shows the **node time** in large type with its zone (*19:00 · CDMX/Monterrey*), the source time below it (*Broadcast from: 17:00 Tijuana*), and warns about the next daylight saving change (*"From 17 Mar 2027 it will be at 18:00 (Daylight Time)"*).
 - The **Next event** strip with the countdown sits above the card of the upcoming event.
 - **Days off and end date** (for repeating schedules): *Not on air on these days* takes a list of dates (Christmas, New Year, a contest…) when it doesn't go out even if the repetition says it should, and *Until* is the last day of the series. Neither counts for the automatic numbering, and the card shows the upcoming days off crossed out (*Not on air: ~~24 Dec~~ · ~~25 Dec~~*) and *Until 30 Jun 2027*. The connections, the check 30 minutes before and the Telegram alerts skip those days too.
+- **🚫 Node days off** (Programación → *Edit* next to *Node days off*): dates when **no event** goes out, including the ones scheduled *once*. They don't count for the numbering and show up crossed out on the cards. Only events: announcements and the alerts source still go out (an announcement tied to an event, *N min before*, doesn't, because the event doesn't happen). Add the dates **before** they come: a past date also changes the automatic numbering of every series that went out that day.
 - Each card's **timeline** shows the event's connections and the users' cron jobs (root, asterisk, IRLP) that fall nearby; the system ones (`/etc/cron.d`) are only shown in the Cron tab.
 - An event's audio is prepared (converted and leveled) **as soon as** you add sections or save the schedule, and again 20 minutes before air time.
 - Variables for voice texts: `{fecha}`, `{fecha_larga}`, `{hora}`, `{dia}`, `{saludo}` (buenos días / buenas tardes / buenas noches), `{despedida}` (buen día / buena tarde / buena noche), `{evento}`, `{numero}`, `{emision}`, `{emision_anio}`, `{anio}`, `{num_secciones}`, `{duracion_total}`, `{dur_contabilizable}`, `{titulo}`, `{descripcion}`, `{pausa_cada}`, `{pausa_duracion}`, `{pausa_alerta}`, `{nodo}`. Voice sections with "Regenerate before transmitting" are generated again right before going on the air.
@@ -224,6 +225,7 @@ A net at "9 pm Chicago time" is 9 pm here in winter and 8 pm in summer. Instead 
 
 - **The sections are the library** (it used to be a separate tab, Schedule → Library, in v1.54; what was there became unused sections on its own). A section can be in several events or in none.
 - **Voice per section** (voice sections, Azure): voice, style, speed and pitch, with ▶ Listen; if it ever fails when regenerating, it goes out with the one in Settings. **📄 Load .txt** in the editor; **📄 Load several .txt** in the view creates one voice section per file (up to 20). In audio sections, **⏺ Or record here** besides uploading a file.
+- **🎙 Rotation voices** (event view, Azure): a list of voices the event's voice sections take in turn — the first section without its own voice gets voice 1, the second voice 2, and around again. Audio sections don't use a turn and a section's own voice still wins. Saving the list, reordering, adding or removing sections regenerates in the background only the sections whose voice changed. If a section is in two events with rotation voices, it keeps the one from the last event that arranged it.
 - **📡 Transmit now** goes through the announcements queue: you choose RF or RF + Net, it waits for a clear channel and never cuts what's on the air. **📢 Schedule as announcement** opens a new announcement with a copy of the audio (it keeps the announcement limit). **⧉ Duplicate**.
 - **"By event" view**: sections grouped by event in the order they go on the air; those not used by any event are kept, collapsed, under "Unused".
 - **"Renewed every broadcast" 🔁**: for sections that change every week (editorial, DXpeditions, statistics…). The pre-broadcast check warns if any of them still has the previous broadcast's audio.
@@ -240,6 +242,8 @@ A net at "9 pm Chicago time" is 9 pm here in winter and 8 pm in summer. Instead 
 |---|---|---|
 | ASL3 / HamVOIP | `asterisk -rx "rpt localplay\|playback <node> <file>"`; app_rpt keys and unkeys the PTT. Stop/Pause/Next cut it with `rpt cmd <node> cop 24 0`. | `asterisk` on ASL3, `root` on HamVOIP |
 | IRLP | `$BIN/key` → `aplay` → `$BIN/unkey`, with the environment from `/home/irlp/custom/environment`. In **Radio + network** mode (default) the same audio also goes to the connected reflector or node. | `repeater` |
+
+**Silence at the start and at the end** (Settings → Timing and pauses): every audio that goes on the air, each part of a section and each announcement, starts with **PTT delay** (`ptt_on_delay`, 0.5 s) of silence, so the transmitter and the repeaters key up without eating the beginning, and ends with **Silence at the end** (`ptt_off_delay`, 0.5 s), so the end isn't cut when PTT is released. The silence goes inside the file because app_rpt keys the transmitter when playback starts. For announcements both count toward the maximum length: with 60 s, the voice can last 59 s.
 
 **ASL playback mode** (Settings → Node):
 
@@ -285,6 +289,8 @@ Between segments the PTT is released for the pause, and the next segment can sta
 
 **Turning IRLPvCON off** (**Settings → System → IRLPvCON**, administrator, IRLP only): one button turns the old console off or back on. HAMNA replaces its `.htaccess` (in `/var/www/html/irlpvcon/` and `/usr/lib/cgi-bin/irlpvcon/`) with `Require all denied` and keeps the original as `.htaccess.hamna-antes`; turning it on restores it exactly. It doesn't need root or an Apache restart.
 
+**Settings → Connection alerts**: when a node connects or disconnects, HAMNA can say it by voice on this node's radio (local only, waiting for a clear channel; not on a node *without its own radio*) and send it by Telegram. Each event has its own checkbox and phrase: ↘ *another node connected to mine*, ↗ *my node connected to another* and 🔌 *a node disconnected*. Phrases take `{indicativo}`, `{ubicacion}`, `{descripcion}`, `{nodo}`, `{mi_nodo}` and `{duracion}` (from the AllStar node list, `astdb.txt`); what isn't known is dropped without stray commas, and the voice says node numbers digit by digit. **▶** plays a phrase before saving. It hangs off the connection history (every 3 s), so it doesn't touch rpt.conf, it sees connections that don't go through HAMNA and it can live next to ASLSCAN's. The same node with the same event isn't repeated within 60 s. **The ASL announcement** («node 2000 connected to node…») can be turned off from there: it sets `telemdefault = 0` in your node's section (a copy of rpt.conf is saved first) and puts back what was there when turned on again. It works after restarting Asterisk: a banner on every tab says when rpt.conf has changes Asterisk hasn't loaded (also if it was edited by hand) and **Apply now** restarts it once nothing is on the air, checking the node comes back (if not, the previous rpt.conf is restored).
+
 **Automatic connections for an event** (Events → detail → bottom): connect or disconnect links before starting and when finished.
 
 | System | Connect | Disconnect |
@@ -293,6 +299,8 @@ Between segments the PTT is released for the pause, and the next segment can sta
 | IRLP | `$SCRIPT/decode <node or reflector>` | `$SCRIPT/end` |
 
 "N min before" only runs early when the event is scheduled; if you start it by hand, it runs at the start. The "when finished" ones also run if you stop the event.
+
+**Own connections for a schedule** (Programación → 🔗 on the card): a schedule can use **the event's** connections (as always) or **its own**, with the same form. That way the same bulletin can link to one hub on Mondays and to another on Thursdays without duplicating the event. *Copy the event's* starts from them. Own connections only apply when that schedule starts the event; started by hand, the event uses its own.
 
 ### Live listening
 
@@ -531,6 +539,8 @@ What's pushed to `main` without a tag isn't offered to the nodes. Converting aud
 | `tz.py` | Time zones |
 | `sessions.py` | Dashboard tab (`rpt xnode`; IRLP with status.irlp.net) |
 | `links.py` | Automatic connections |
+| `conexaviso.py` | Connection alerts (voice, Telegram, the ASL announcement) |
+| `rptconf.py` | rpt.conf changes, changes not applied yet, restart Asterisk |
 | `share.py` / `sync.py` | Sharing and syncing events between nodes |
 | `numeracion.py` | Automatic broadcast numbering |
 | `export.py` | Exporting sections to a file |
@@ -713,6 +723,7 @@ En la página, la etiqueta de versión junto a "HAMNA Web" se pone **verde** si 
 - La tarjeta muestra en grande la **hora del nodo** con su zona (*19:00 · CDMX/Monterrey*), debajo la hora de origen (*Se emite desde: 17:00 Tijuana*) y avisa del próximo cambio de horario (*"A partir del 17 Mar 2027 será a las 18:00 (Horario de Verano)"*).
 - La franja **Próximo evento** con la cuenta regresiva va encima de la tarjeta del evento que sigue.
 - **Días sin transmisión y fecha de fin** (en lo que se repite): *No sale estos días* es una lista de fechas (Navidad, Año Nuevo, un concurso…) en que no se transmite aunque la repetición diga que toca, y *Hasta* es el último día de la serie. Ninguno de esos días cuenta para la numeración automática, y la tarjeta muestra tachados los días que vienen (*No sale: ~~24 Dic~~ · ~~25 Dic~~*) y *Hasta el 30 Jun 2027*. Las conexiones, la revisión de 30 minutos antes y los avisos de Telegram también se saltan esos días.
+- **🚫 Días sin transmisión del nodo** (Programación → *Editar* junto a *Días sin transmisión del nodo*): fechas en que **ningún evento** sale, también los programados *una sola vez*. No cuentan para la numeración y salen tachados en las tarjetas. Solo eventos: los anuncios y la fuente de avisos sí salen (un anuncio ligado a un evento, *N min antes*, no, porque el evento no ocurre). Agrega las fechas **antes** de que pasen: una fecha que ya pasó también cambia la numeración automática de todas las series que salieron ese día.
 - La **línea de tiempo** de cada tarjeta muestra las conexiones del evento y las tareas del cron de los usuarios (root, asterisk, IRLP) que caen cerca; las del sistema (`/etc/cron.d`) solo se ven en la pestaña Cron.
 - Los audios de un evento se preparan (convierten y nivelan) **en cuanto** agregas secciones o guardas la programación, y otra vez 20 minutos antes de la hora.
 - Variables para los textos de voz: `{fecha}`, `{fecha_larga}`, `{hora}`, `{dia}`, `{saludo}` (buenos días / buenas tardes / buenas noches), `{despedida}` (buen día / buena tarde / buena noche), `{evento}`, `{numero}`, `{emision}`, `{emision_anio}`, `{anio}`, `{num_secciones}`, `{duracion_total}`, `{dur_contabilizable}`, `{titulo}`, `{descripcion}`, `{pausa_cada}`, `{pausa_duracion}`, `{pausa_alerta}`, `{nodo}`. Las secciones de voz con "Regenerar antes de transmitir" se vuelven a generar justo antes de salir al aire.
@@ -765,6 +776,7 @@ Una net «a las 9 pm de Chicago» es a las 9 pm aquí en invierno y a las 8 pm e
 
 - **Las secciones son la biblioteca** (en la v1.54 era una pestaña aparte, Programación → Biblioteca; lo que había ahí pasó solo a secciones sin usar). Una sección puede estar en varios eventos o en ninguno.
 - **Voz por sección** (secciones de voz, Azure): voz, estilo, velocidad y tono, con ▶ Escuchar; si un día falla al regenerarse, sale con la de Ajustes. **📄 Cargar .txt** en el editor; **📄 Cargar varios .txt** en la vista crea una sección de voz por archivo (hasta 20). En las secciones de audio, **⏺ O grabar aquí** además de subir el archivo.
+- **🎙 Voces por turno** (vista del evento, Azure): una lista de voces que las secciones de voz del evento toman por turno: la primera sección sin voz propia la voz 1, la segunda la voz 2, y vuelta a empezar. Las de audio no gastan turno y la voz propia de una sección sigue mandando. Al guardar la lista, reordenar, agregar o quitar secciones, se vuelven a generar en segundo plano solo las secciones que cambiaron de voz. Si una sección está en dos eventos con voces por turno, se queda con la del último evento que la acomodó.
 - **📡 Transmitir ahora** va por la cola de los anuncios: eliges RF o RF + Net, espera canal libre y nunca corta lo que esté al aire. **📢 Programar como anuncio** abre un anuncio nuevo con una copia del audio (respeta el tope de los anuncios). **⧉ Duplicar**.
 - **Vista «Por evento»**: las secciones agrupadas por evento en el orden en que salen al aire; las que no usa ningún evento quedan en «Sin usar», plegadas.
 - **«Se renueva en cada emisión» 🔁**: para secciones que cambian cada semana (editorial, DXpeditions, estadísticas…). La revisión previa avisa si alguna sigue con el audio de la emisión anterior.
@@ -781,6 +793,8 @@ Una net «a las 9 pm de Chicago» es a las 9 pm aquí en invierno y a las 8 pm e
 |---|---|---|
 | ASL3 / HamVOIP | `asterisk -rx "rpt localplay\|playback <nodo> <archivo>"`; app_rpt activa y suelta el PTT. Detener/Pausa/Siguiente cortan con `rpt cmd <nodo> cop 24 0`. | `asterisk` en ASL3, `root` en HamVOIP |
 | IRLP | `$BIN/key` → `aplay` → `$BIN/unkey`, con el entorno de `/home/irlp/custom/environment`. En modo **Radio + red** (predeterminado) el mismo audio va además al reflector o nodo conectado. | `repeater` |
+
+**Silencio al inicio y al final** (Ajustes → Tiempos y pausas): cada audio que sale al aire, cada tramo de una sección y cada anuncio, empieza con el **Retardo PTT** (`ptt_on_delay`, 0.5 s) de silencio, para que el transmisor y los repetidores enganchen sin comerse el principio, y termina con el **Silencio al final** (`ptt_off_delay`, 0.5 s), para que no se corte lo último al soltar el PTT. El silencio va dentro del archivo porque app_rpt activa el transmisor al empezar a reproducir. En los anuncios los dos cuentan para la duración máxima: con 60 s, la voz puede durar 59 s.
 
 **Modo de reproducción en ASL** (Ajustes → Nodo):
 
@@ -826,6 +840,8 @@ Entre tramos el PTT se suelta durante la pausa, y el tramo siguiente puede empez
 
 **Apagar IRLPvCON** (**Ajustes → Sistema → IRLPvCON**, administrador, solo en IRLP): un botón apaga la consola vieja o la vuelve a encender. HAMNA cambia su `.htaccess` (en `/var/www/html/irlpvcon/` y `/usr/lib/cgi-bin/irlpvcon/`) por `Require all denied` y guarda el original como `.htaccess.hamna-antes`; al encender lo restaura exacto. No necesita root ni reiniciar Apache.
 
+**Ajustes → Avisos de conexión**: cuando un nodo se conecta o se desconecta, HAMNA puede decirlo con voz en el radio de este nodo (solo local, esperando canal libre; no en un nodo *sin radio propio*) y mandarlo por Telegram. Cada evento tiene su casilla y su frase: ↘ *otro nodo se conectó al mío*, ↗ *mi nodo se conectó a otro* y 🔌 *se desconectó un nodo*. Las frases llevan `{indicativo}`, `{ubicacion}`, `{descripcion}`, `{nodo}`, `{mi_nodo}` y `{duracion}` (de la lista de nodos de AllStar, `astdb.txt`); lo que no se sabe se quita sin dejar comas sueltas y la voz dice los números de nodo dígito por dígito. **▶** hace oír la frase antes de guardar. Se cuelga del historial de conexiones (cada 3 s): no toca rpt.conf, ve las conexiones que no pasan por HAMNA y convive con los avisos de ASLSCAN. El mismo nodo con el mismo evento no se repite antes de 60 s. **El anuncio de ASL** («node 2000 connected to node…») se puede apagar desde ahí: pone `telemdefault = 0` en la sección de tu nodo (antes guarda una copia de rpt.conf) y al encenderlo regresa lo que había. Funciona al reiniciar Asterisk: una franja en todas las pestañas avisa cuando rpt.conf tiene cambios que Asterisk no ha cargado (también si se editó a mano) y **Aplicar ahora** lo reinicia cuando no hay nada al aire, revisando que el nodo vuelva (si no, regresa el rpt.conf anterior).
+
 **Conexiones automáticas de un evento** (Eventos → detalle → abajo): conectar o desconectar enlaces antes de empezar y al terminar.
 
 | Sistema | Conectar | Desconectar |
@@ -834,6 +850,8 @@ Entre tramos el PTT se suelta durante la pausa, y el tramo siguiente puede empez
 | IRLP | `$SCRIPT/decode <nodo o reflector>` | `$SCRIPT/end` |
 
 "N min antes" se adelanta solo cuando el evento está programado; si lo lanzas a mano, se hace al iniciar. Las de "al terminar" corren también si detienes el evento.
+
+**Conexiones propias de una programación** (Programación → 🔗 en la tarjeta): una programación puede usar las conexiones **del evento** (como siempre) o **propias**, con el mismo formulario. Así el mismo boletín se enlaza los lunes a un hub y los jueves a otro sin duplicar el evento. *Copiar las del evento* parte de ellas. Las propias solo valen cuando esa programación lanza el evento; a mano, el evento usa las suyas.
 
 ### Escuchar en vivo
 
@@ -1071,6 +1089,8 @@ Lo que se sube a `main` sin etiqueta no se ofrece a los nodos. Para convertir au
 | `tz.py` | Zonas horarias |
 | `sessions.py` | Pestaña Dashboard (`rpt xnode`; IRLP con status.irlp.net) |
 | `links.py` | Conexiones automáticas |
+| `conexaviso.py` | Avisos de conexión (voz, Telegram, el anuncio de ASL) |
+| `rptconf.py` | Cambios a rpt.conf, cambios sin aplicar, reiniciar Asterisk |
 | `share.py` / `sync.py` | Compartir y sincronizar eventos entre nodos |
 | `numeracion.py` | Numeración automática de emisiones |
 | `export.py` | Exportar secciones a un archivo |

@@ -37,6 +37,17 @@ class Stopped(Exception):
 
 
 
+_nodo_cache = [None, frozenset()]
+
+
+def dias_nodo():
+    """Los días sin transmisión del nodo (Ajustes dias_sin_tx), como set de date. Se recalcula solo si cambian."""
+    txt = settings.get("dias_sin_tx") or ""
+    if txt != _nodo_cache[0]:
+        _nodo_cache[0], _nodo_cache[1] = txt, frozenset(_fechas(txt))
+    return set(_nodo_cache[1])
+
+
 def _fechas(valor):
     """«2026-12-24, 2026-12-25» → {date, date}. Lo que no se entiende se ignora."""
     out = set()
@@ -101,14 +112,15 @@ class Engine:
     def busy(self):
         return bool(self._thread and self._thread.is_alive())
 
-    def start_event(self, evento_id, origen = "manual"):
+    def start_event(self, evento_id, origen = "manual", programacion = None):
+        """programacion: la fila que lo lanzó (programado); con ella se usan sus conexiones propias si las tiene."""
         ev = db.get_evento(evento_id)
         if not ev:
             raise ValueError("El evento no existe")
         if not db.get_secciones_by_evento(evento_id):
             raise ValueError("El evento no tiene secciones")
         self.stop(wait=True)
-        self._start(lambda: self._run_event(ev, origen))
+        self._start(lambda: self._run_event(ev, origen, programacion))
 
     def play_single(self, path, label):
         """Transmite un solo audio (prueba)."""
@@ -228,7 +240,8 @@ class Engine:
                 self.note("«{}»: {}".format(sec["nombre"], nota), "warn")
         out = paths.tmp_dir() / "regen_{}_{}".format(sec['id'], uuid.uuid4().hex[:6])
         from . import anuncios
-        c2 = anuncios.cfg_con_voz(cfg, sec.get("voz"))
+        from . import turnos
+        c2 = anuncios.cfg_con_voz(cfg, turnos.efectiva(sec))
         try:
             try:
                 src = tts.synthesize(texto, c2, out, ctx, respaldo=c2 is cfg)
@@ -272,7 +285,8 @@ class Engine:
         prep = audio.prepare(path, self._target(cfg))
         out = paths.tmp_dir() / "seg_{}.wav".format(uuid.uuid4().hex[:8])
         info = audio.build_segment(prep, 0, audio.duration(prep), out,
-                                   lead=float(cfg.get("ptt_on_delay", 0)))
+                                   lead=float(cfg.get("ptt_on_delay", 0)),
+                                   tail=max(0.0, min(5.0, float(cfg.get("ptt_off_delay", 0) or 0))))
         self._set(on_air=True, state="tx", evento=label, origen="prueba",
                   secciones=[{"nombre": label, "duracion": info["body_len"], "tipo": "Prueba"}],
                   cur_sec=0, started_at=dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
@@ -290,23 +304,23 @@ class Engine:
             self.note("Conexión {}: {} falló: {}".format(cuando, a.get("accion"), e), "warn")
             return False
 
-    def _links_before(self, ev, cfg):
+    def _links_before(self, ev, cfg, conex):
         """Acciones 'antes' que el programador no hizo ya. Devuelve True si conectó algo."""
         t0, done = self._pre_done.pop(ev["id"], (0.0, set()))
         if time.monotonic() - t0 > 125 * 60:
             done = set()          # quedó de un evento programado que no llegó a arrancar
         connected = False
-        for a in db.get_conexiones(ev["id"]):
+        for a in conex:
             if a["momento"] == "antes" and a["id"] not in done:
                 if self._link(a, cfg, "al iniciar") and a["accion"] == "conectar":
                     connected = True
         return connected
 
-    def _links_after(self, ev, cfg):
+    def _links_after(self, ev, cfg, conex):
         for t in self._post_timers.pop(ev["id"], []):
             t.cancel()
         timers = []
-        for a in db.get_conexiones(ev["id"]):
+        for a in conex:
             if a["momento"] != "despues":
                 continue
             delay = float(a["minutos"] or 0) * 60
@@ -322,10 +336,11 @@ class Engine:
         if timers:
             self._post_timers[ev["id"]] = timers
 
-    def _run_event(self, ev, origen):
+    def _run_event(self, ev, origen, programacion=None):
         from . import anuncios
         anuncios.emisor.esperar_fin()        # un anuncio corto en curso termina antes del evento
         cfg = settings.load()
+        conex = db.conexiones_de(ev["id"], programacion)   # las de la programación que lo lanzó, o las del evento
         be = backends.make(cfg)
         secs = [dict(s) for s in db.get_secciones_by_evento(ev["id"])]
         ev = numeracion.aplicar(ev)
@@ -349,7 +364,7 @@ class Engine:
                 grabar.al_evento("inicio", ev, be.name)
             except Exception:
                 log.exception("No pude empezar la grabación")
-            linked_at = time.monotonic() if self._links_before(ev, cfg) else None
+            linked_at = time.monotonic() if self._links_before(ev, cfg, conex) else None
             # Todo se prepara antes de activar el PTT, para no dejar silencio al aire
             for s in secs:
                 p = self._file_of(s)
@@ -365,7 +380,7 @@ class Engine:
             notify.send("inicio", notify.msg_start(
                 ev, secs, origen, inicio, cfg.get("section_gap", 3),
                 "nodo {} · {}".format(cfg.get("node"), be.name) if cfg.get("node") else be.name,
-                db.get_conexiones(ev["id"])), dedupe="inicio:{}".format(hid), botones=bot.botones_inicio(ev["id"]))
+                conex), dedupe="inicio:{}".format(hid), botones=bot.botones_inicio(ev["id"]))
             if linked_at is not None:
                 self._wait(LINK_SETTLE - (time.monotonic() - linked_at))
 
@@ -446,7 +461,7 @@ class Engine:
                 except Exception:
                     log.exception("No pude empezar la grabación")
             try:
-                self._links_after(ev, cfg)
+                self._links_after(ev, cfg, conex)
             except Exception as e:
                 self.note("Conexiones al terminar: {}".format(e), "warn")
             for s in secs:
@@ -464,6 +479,7 @@ class Engine:
         body = Path(sec["_prep"])
         dur = audio.duration(body)
         lead = float(cfg.get("ptt_on_delay", 0) or 0)
+        tail = max(0.0, min(5.0, float(cfg.get("ptt_off_delay", 0) or 0)))
         pause_on = bool(cfg.get("pause_enabled")) and float(cfg.get("pause_tx_time", 0)) > 10
         tx_time = float(cfg.get("pause_tx_time", 160))
         alert_before = float(cfg.get("pause_alert_before", 0) or 0)
@@ -489,7 +505,7 @@ class Engine:
                 pre=[pf["pause_resume_file"]] if resumed and "pause_resume_file" in pf else [],
                 post=[pf["pause_announcement_file"]] if not last and "pause_announcement_file" in pf else [],
                 alert=pf.get("pause_alert_file") if not last else None,
-                alert_before=alert_before)
+                alert_before=alert_before, tail=tail)
             try:
                 res = self._play(be, out, info, pos)
             finally:
@@ -574,8 +590,10 @@ class Engine:
     # ── Programador ──────────────────────────────────────────────────────────
     @staticmethod
     def sin_dias(row):
-        """Los días en que esa programación no sale (set de date)."""
-        return _fechas(row.get("sin_dias"))
+        """Los días en que esa programación no sale (set de date): los suyos y los del nodo (Programación →
+        Días sin transmisión del nodo), que valen para todos los eventos, también los de «una sola vez».
+        Los anuncios no los usan: salen aunque sea un día sin transmisión."""
+        return _fechas(row.get("sin_dias")) | dias_nodo()
 
     @staticmethod
     def fin(row):
@@ -723,7 +741,7 @@ class Engine:
                 continue
             self.note("Programador: inicia «{}» a las {}".format(row['evento_nombre'], hhmm))
             try:
-                self.start_event(row["evento_id"], origen="programado")
+                self.start_event(row["evento_id"], origen="programado", programacion=row)
             except Exception as e:
                 self.note("Programador: no se pudo iniciar «{}»: {}".format(row['evento_nombre'], e), "error")
                 notify.send("error", "❌ No se pudo iniciar <b>{}</b> ({})\n{}".format(
@@ -759,7 +777,7 @@ class Engine:
         self._prewarmed.add((pid, d, "previa"))
         row = db.row("SELECT evento_id FROM programacion WHERE id=?", (pid,))
         if row:
-            for a in db.get_conexiones(row["evento_id"]):
+            for a in db.conexiones_de(row["evento_id"], pid):
                 self._fired.add((pid, d, "link", a["id"]))
         for m in range(0, 24 * 60 + 1):
             self._upcoming.add((pid, occ, m))
@@ -797,7 +815,7 @@ class Engine:
                     s["tiene_audio"] = bool(self._file_of(s))
                 from . import bot
                 notify.send("proximo", notify.msg_upcoming(
-                    ev, secs, occ, left, db.get_conexiones(row["evento_id"]), cfg.get("section_gap", 3)),
+                    ev, secs, occ, left, db.conexiones_de(row["evento_id"], row), cfg.get("section_gap", 3)),
                     dedupe="proximo:{}:{}:{}".format(row["id"], occ, left), botones=bot.botones_proximo(row["id"], occ))
 
     def _tick_links(self, row, now, today, h, m):
@@ -805,7 +823,7 @@ class Engine:
         start = dt.datetime.combine(today, dt.time(h, m))
         if now >= start:
             return
-        acts = [a for a in db.get_conexiones(row["evento_id"])
+        acts = [a for a in db.conexiones_de(row["evento_id"], row)
                 if a["momento"] == "antes" and float(a["minutos"] or 0) > 0]
         for a in acts:
             if start - dt.timedelta(minutes=float(a["minutos"])) > now:

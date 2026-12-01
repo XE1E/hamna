@@ -874,6 +874,15 @@ a.btn { text-decoration: none; }
 .sec-vieja { color: var(--warn); font-weight: 700; white-space: nowrap; }
 .trow.vieja { background: color-mix(in srgb, var(--warn) 7%, transparent); }
 .sec-sin summary { cursor: pointer; margin: 0 2px 8px; list-style-position: inside; }
+/* Vista por evento: cada evento se pliega (el triángulo a la izquierda, como «Sin usar en ningún evento») */
+.sec-pliega > summary { cursor: pointer; list-style: none; padding: 10px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); margin: 0 0 8px; }
+.sec-pliega > summary::-webkit-details-marker { display: none; }
+.sec-pliega > summary > div { position: relative; padding-left: 20px; }
+.sec-pliega > summary > div::before { content: "▸"; position: absolute; left: 0; top: 0; color: var(--text2); transition: transform .15s; }
+.sec-pliega[open] > summary > div::before { transform: rotate(90deg); }
+.sec-pliega > summary:hover { border-color: var(--accent); }
+.sec-pliega:not([open]) { margin-bottom: 8px; }
+.sec-plegar { display: flex; gap: 6px; justify-content: flex-end; margin: 0 0 8px; }
 .sec-compartida { font-size: .86rem; background: var(--accent-soft); border-radius: var(--radius-sm); padding: 8px 12px; margin: -4px 0 12px; }
 #secList:not(.table) { background: none; border: 0; box-shadow: none; }
 /* ☆ Agregar a favoritos en el buscador */
@@ -1008,6 +1017,8 @@ body.rol-lectura .fav-tab { pointer-events: auto; }
 .an-log-row.ok > span:nth-child(3) { color: var(--ok); }
 .an-form .an-sec { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px; }
 .an-form .an-sec > b { display: block; margin-bottom: 8px; }
+.an-form .pf-activa { display: flex; align-items: center; gap: 10px; }
+.an-form .pf-activa small { display: block; }
 .an-form .seg { margin-bottom: 10px; }
 .an-form textarea { width: 100%; }
 .an-vars { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 6px 0 8px; font-size: .8rem; }
@@ -1194,3 +1205,14 @@ textarea.pron-ta { position: relative; background: transparent !important; displ
 .mov-datos dt { color: var(--text3); }
 .mov-datos dd { margin: 0; overflow-wrap: anywhere; }
 .mov-datos code { user-select: all; font-size: 1rem; }
+.dias-nodo { margin: 0 0 12px; font-size: .9rem; }
+.chip.off { opacity: .55; text-decoration: line-through; }
+
+/* Cambios de rpt.conf sin aplicar: franja arriba de todas las pestañas */
+.ast-banner { margin: 0 0 14px; }
+.ast-banner .upd-head { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+/* Ajustes → Avisos de conexión */
+.cxa-ev { margin: 0 0 14px; }
+.cxa-ev .row input { flex: 1; min-width: 0; }
+.cxa-ej { display: block; margin-top: 4px; }
+.cxa-ej.err { color: var(--danger); }

@@ -30,6 +30,8 @@
       "People who connect to the node with an app (QSO One, DVSwitch Mobile, iaxRpt, Zoiper). Each one has their own username and password. These aren't the users of this page. Changes apply right away, without restarting Asterisk or dropping anyone.",
     "🎛 Permitir que el hub controle este nodo desde su bot de Telegram (conexiones, anuncios, salud…). Quién puede hacerlo lo decide el administrador del hub, nodo por nodo.": "🎛 Let the hub control this node from its Telegram bot (connections, announcements, health…). Who can do it is decided by the hub's administrator, node by node.",
     // Programación → Eventos | Anuncios
+    // Eventos: voces por turno
+    "🎙 Voces por turno": "🎙 Rotation voices",
     "📅 Eventos": "📅 Events", "📢 Anuncios": "📢 Announcements", "📣 Avisos": "📣 Alerts", "🔑 Sin claves": "🔑 Without keys", "(recomendado)": "(recommended)", "(si es otro nodo tuyo, déjalo con claves: así se puede restaurar completo)": "(if it's another node of yours, keep the keys: that way it can be fully restored)", "(voz, Telegram, códigos y acceso a la nube; al restaurarlo, el nodo conserva las suyas)": "(voice, Telegram, codes and cloud access; when restored, the node keeps its own)", "📚 Biblioteca": "📚 Library", "Buscar por nombre, notas o texto": "Search by name, notes or text", "Más recientes": "Most recent", "Por nombre": "By name", "＋ Agregar": "＋ Add", "📄 Cargar varios .txt": "📄 Load several .txt", "Una entrada por archivo, con el nombre del archivo": "One entry per file, named after the file", "Ordenar": "Sort", "＋ Nuevo anuncio": "＋ New announcement",
     "Bitácora de anuncios": "Announcement log", "Anuncios cortos que el nodo transmite solo": "Short announcements the node transmits on its own",
     // Programación: días sin transmisión y fecha de fin
@@ -313,6 +315,9 @@
     "Más alto = más parejo; más bajo = más expresivo.": "Higher = steadier; lower = more expressive.",
     "•••••• (guardada; escribe para cambiarla)": "•••••• (saved; type to change it)",
     // Pausas y audio
+    "Silencio al final (s)": "Silence at the end (s)",
+    "Después de cada audio, antes de soltar el PTT, para que no se corte lo último. Vale para las secciones de un evento y para los anuncios.":
+      "After each audio, before releasing PTT, so the end isn't cut. It applies to an event's sections and to announcements.",
     "Retardo PTT (s)": "PTT delay (s)", "Silencio al inicio de cada audio, para que el transmisor y los repetidores enganchen.":
       "Silence at the start of each audio so the transmitter and repeaters can key up.",
     "Intervalo entre secciones (s)": "Gap between sections (s)", "Tiempo con el PTT suelto entre una sección y la siguiente.":
@@ -612,6 +617,21 @@
     "Copia el código ahora: por seguridad no se vuelve a mostrar.": "Copy the code now: for security it is not shown again.",
     "Copiar código": "Copy code", "Código copiado": "Code copied",
     "💾 Si falla el respaldo automático": "💾 If the automatic backup fails",
+    // Ajustes → Avisos de conexión
+    "Avisos de conexión": "Connection alerts",
+    "Cuando un nodo se conecta o se desconecta, HAMNA puede decirlo con voz en el radio de este nodo y avisarte por Telegram. Se da cuenta con el historial de conexiones (cada 3 s), así que funciona aunque la conexión no pase por HAMNA: DTMF por radio, otro nodo que se conecta a ti, el startup_macro…":
+      "When a node connects or disconnects, HAMNA can say it by voice on this node's radio and tell you on Telegram. It notices through the connection history (every 3 s), so it works even if the connection doesn't go through HAMNA: DTMF over the radio, another node connecting to you, the startup_macro…",
+    "🔔 Avisar las conexiones y desconexiones": "🔔 Announce connections and disconnections",
+    "Cómo": "How",
+    "🗣 Decirlo con voz en el radio de este nodo (con la voz de Ajustes → Voz; espera canal libre y no sale a los enlaces; no en un nodo «sin radio propio»)": "🗣 Say it by voice on this node's radio (with the voice in Settings → Voice; it waits for a clear channel and isn't sent to the links; not on a node «without its own radio»)",
+    "✈️ Mandarlo por Telegram (al chat de Ajustes → Avisos)": "✈️ Send it by Telegram (to the chat in Settings → Notifications)",
+    "Qué y con qué frase": "What and with which phrase",
+    "(al desconectar). Salen de la lista de nodos de AllStar; lo que no se sepa se quita solo. La voz dice los números de nodo dígito por dígito. Vacío = la frase de fábrica.":
+      "(on disconnect). They come from the AllStar node list; what isn't known is dropped. The voice says node numbers digit by digit. Empty = the default phrase.",
+    "↘ Otro nodo se conectó al mío": "↘ Another node connected to mine",
+    "↗ Mi nodo se conectó a otro": "↗ My node connected to another",
+    "🔌 Se desconectó un nodo (entrante o saliente)": "🔌 A node disconnected (incoming or outgoing)",
+    "El anuncio de ASL": "The ASL announcement",
     "📢 Un anuncio se saltó (el canal siguió ocupado) o falló (voz, audio o texto desde una dirección)": "📢 An announcement was skipped (the channel stayed busy) or failed (voice, audio or text from an address)",
     "Primero configura y guarda al menos un destino (otro nodo o nube)": "First set up and save at least one destination (another node or the cloud)",
     "Ya se está haciendo un respaldo": "A backup is already running",

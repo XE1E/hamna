@@ -14,7 +14,7 @@ import urllib.parse
 import uuid
 from pathlib import Path
 
-from . import VERSION, anuncios, audio, auth, horas, pronuncia, autobackup, backends, backup, diagnose, health, cron, db, export, links, moviles, notify, numeracion, paths, sessions, settings, share, sync, sysmon, tts, tz, updates
+from . import VERSION, anuncios, conexaviso, turnos, audio, auth, horas, pronuncia, autobackup, backends, backup, diagnose, health, cron, db, export, links, moviles, notify, numeracion, paths, sessions, settings, share, sync, sysmon, tts, tz, updates
 from .engine import engine
 from .live import live
 from .web import App, HTTPError, Response, jsonr, send_file
@@ -384,7 +384,57 @@ def status(req):
     from . import grabar
     s["grabacion"] = grabar.grabadora.estado()
     s["salud"] = health.worst()
+    s["asterisk"] = _asterisk_resumen()
     return jsonr(s)
+
+
+def _asterisk_resumen():
+    """Cambios de rpt.conf que Asterisk aún no carga (franja en todas las pestañas)."""
+    try:
+        from . import rptconf
+        return rptconf.resumen(settings.load())
+    except Exception:
+        log.exception("Revisar si rpt.conf tiene cambios sin aplicar")
+        return {"disponible": False}
+
+
+@app.route("/api/asterisk/aplicar", ("POST",), rol="admin")
+def asterisk_aplicar(req):
+    """Reinicia Asterisk para que tome rpt.conf. Espera a que no haya nada al aire (evento ni anuncio)."""
+    from . import rptconf
+    return ok(aplicando=rptconf.aplicar(settings.load(), req.user["usuario"]))
+
+
+@app.route("/api/conexion-avisos", rol="admin")
+def cxa_estado(req):
+    """Ajustes → Avisos de conexión: ejemplos de cada frase con lo guardado y el anuncio de ASL."""
+    cfg = settings.load()
+    return ok(ejemplos={ev: conexaviso.ejemplo(cfg, ev) for ev in conexaviso.EVENTOS},
+              fabrica=conexaviso.FRASES, variables=conexaviso.VARIABLES, telemetria=conexaviso.telemetria(cfg))
+
+
+@app.route("/api/conexion-avisos/ejemplo", ("POST",), rol="admin")
+def cxa_ejemplo(req):
+    """Cómo queda una frase antes de guardarla (y, si se pide, cómo suena)."""
+    b = req.json()
+    ev = b.get("evento")
+    if ev not in conexaviso.EVENTOS:
+        raise ValueError("Evento inválido")
+    cfg = settings.load()
+    cfg = dict(cfg, **{conexaviso.clave_frase(ev): conexaviso.validar_frase(b.get("frase"))})
+    ej = conexaviso.ejemplo(cfg, ev, str(b.get("nodo") or "2000").strip()[:12])
+    if b.get("oir"):
+        nombre, _dicho, dur = anuncios.vista_previa(ej["voz"], cfg, None)
+        ej.update(url="api/archivo/tmp/" + nombre, duracion=round(dur, 1))
+    return ok(**ej)
+
+
+@app.route("/api/conexion-avisos/telemetria", ("POST",), rol="admin")
+def cxa_telemetria(req):
+    """Apagar (telemdefault = 0) o regresar el anuncio de conexión de ASL. Cambia rpt.conf: se aplica al reiniciar."""
+    t = conexaviso.cambiar_telemetria(settings.load(), bool(req.json().get("apagar")))
+    log.info("%s %s el anuncio de conexión de ASL", req.user["usuario"], "apagó" if t.get("apagado") else "encendió")
+    return ok(telemetria=t)
 
 
 @app.route("/api/salud")
@@ -612,7 +662,7 @@ def _generate_tts(sid):
         return
     cfg = settings.load()
     ctx = {"titulo": s.get("titulo") or s["nombre"], "descripcion": s.get("descripcion") or ""}
-    c2 = anuncios.cfg_con_voz(cfg, s.get("voz"))
+    c2 = anuncios.cfg_con_voz(cfg, turnos.efectiva(s))      # la propia, o la de su turno en el evento
     src = tts.synthesize(s["texto_tts"], c2, paths.tmp_dir() / ("tts_" + uuid.uuid4().hex[:8]), ctx, respaldo=c2 is cfg)
     dest = paths.audios_dir() / "{}_{}{}".format(sid, safe_name(s["nombre"]), src.suffix)
     shutil.move(str(src), str(dest))
@@ -662,11 +712,21 @@ def _apply_section(req, sid, tipo, is_new):
         _b, up = biblioteca.como_subida(int(form["biblioteca_id"]))
     if up:
         fields.update(_reemplazar_audio(sid, up))
+    antes_propia = turnos.propia(db.get_seccion(sid) or {})
     db.update_seccion(sid, **fields)
     if up and not settings.load().get("keep_originals", True):
         _compact_section(sid)
-    if tipo == "TTS" and (is_new or truthy(form.get("generar", "0"))):
+    otras, tocados = [], set()
+    if tipo == "TTS" and "voz" in fields and turnos.propia(fields) != antes_propia:
+        # puso o quitó su voz propia: en los eventos con voces por turno se recorren los turnos de las demás
+        for eid in turnos.eventos_de(sid):
+            nuevas = turnos.asignar(eid)
+            if nuevas:
+                otras += nuevas
+                tocados.add(eid)
+    if tipo == "TTS" and (is_new or truthy(form.get("generar", "0")) or sid in otras):
         _generate_tts(sid)
+    _rehacer_turnos([x for x in otras if x != sid], tocados)
 
 
 # ── Mis secciones (rol colaborador) ──────────────────────────────────────────
@@ -1301,6 +1361,12 @@ def evento(req, eid):
     if not ev:
         raise HTTPError(404)
     ev["secciones"] = [_sec_out(s) for s in db.get_secciones_by_evento(eid)]
+    ev["voces"] = turnos.voces(ev)
+    with _turnos_lock:
+        pend = set(_turnos_cola) | ({_turnos_estado["actual"]} if _turnos_estado["actual"] else set())
+    for s in ev["secciones"]:
+        s["voz_propia"] = turnos.propia(s)
+        s["generando"] = s["id"] in pend
     ev["conexiones"] = db.get_conexiones(eid)
     try:
         ev["num_calc"] = numeracion.calcular(ev)      # también sin activar: para sugerir la referencia
@@ -1324,17 +1390,47 @@ def evento_numeracion(req, eid):
 def evento_conexiones(req, eid):
     if not db.get_evento(eid):
         raise HTTPError(404)
-    items = req.json().get("items") or []
+    clean = _conexiones_limpias(req.json().get("items") or [])
+    db.set_conexiones(eid, clean)
+    return ok(conexiones=db.get_conexiones(eid))
+
+
+def _conexiones_limpias(items, quien="el evento"):
+    if not isinstance(items, list):
+        raise ValueError("Las conexiones van en una lista")
     if len(items) > 20:
-        raise ValueError("Máximo 20 acciones por evento")
+        raise ValueError("Máximo 20 acciones por " + quien)
     clean = []
     for i, a in enumerate(items, 1):
         try:
             clean.append(links.validate(a))
         except ValueError as e:
             raise ValueError("Acción {}: {}".format(i, e))
-    db.set_conexiones(eid, clean)
-    return ok(conexiones=db.get_conexiones(eid))
+    return clean
+
+
+@app.route("/api/programacion/<int:pid>/conexiones")
+def prog_conexiones(req, pid):
+    """Conexiones de una programación: las del evento (como siempre) o propias. A mano, el evento usa las suyas."""
+    p = db.row("SELECT id, evento_id, conex_propias FROM programacion WHERE id=?", (pid,))
+    if not p:
+        raise HTTPError(404)
+    return ok(propias=bool(p["conex_propias"]), items=db.get_prog_conexiones(pid),
+              evento=db.get_conexiones(p["evento_id"]))
+
+
+@app.route("/api/programacion/<int:pid>/conexiones", ("PUT",))
+def prog_conexiones_guardar(req, pid):
+    p = db.row("SELECT id, evento_id FROM programacion WHERE id=?", (pid,))
+    if not p:
+        raise HTTPError(404)
+    b = req.json()
+    propias = bool(b.get("propias"))
+    clean = _conexiones_limpias(b.get("items") or [], "programación")
+    db.set_prog_conexiones(pid, propias, clean)
+    log.info("%s: programación #%s con conexiones %s (%d)", req.user["usuario"], pid,
+             "propias" if propias else "del evento", len(clean))
+    return prog_conexiones(req, pid)
 
 
 @app.route("/api/conexiones/probar", ("POST",))
@@ -1389,7 +1485,9 @@ def evento_edit(req, eid):
 def evento_del(req, eid):
     if engine.busy() and engine.st.get("evento_id") == eid:
         raise ValueError("No se puede borrar un evento que está al aire")
+    sids = [s["id"] for s in db.get_secciones_by_evento(eid)] if turnos.voces(db.get_evento(eid)) else []
     db.delete_evento(eid)
+    _rehacer_turnos(*turnos.soltar(sids))      # las que tenían voz por turno de este evento
     return ok()
 
 
@@ -1421,20 +1519,86 @@ def _prep_bg(evento_id):
 def evento_add_sec(req, eid):
     for sid in req.json().get("ids", []):
         db.add_seccion_to_evento(eid, int(sid))
-    _prep_bg(eid)
-    return ok()
+    n = _rehacer_turnos(turnos.asignar(eid), eid)
+    if not n:
+        _prep_bg(eid)
+    return ok(voces_cambian=n)
 
 
 @app.route("/api/eventos/<int:eid>/secciones/<int:sid>", ("DELETE",))
 def evento_rm_sec(req, eid, sid):
     db.remove_seccion_from_evento(eid, sid)
-    return ok()
+    cambian = turnos.asignar(eid)
+    sueltas, otros = turnos.soltar([sid])                          # la que salió no se queda con su turno
+    cambian += [x for x in sueltas if x not in cambian]
+    return ok(voces_cambian=_rehacer_turnos(cambian, otros | {eid}))
 
 
 @app.route("/api/eventos/<int:eid>/orden", ("PUT",))
 def evento_orden(req, eid):
     db.set_orden_evento(eid, [int(x) for x in req.json().get("ids", [])])
-    return ok()
+    return ok(voces_cambian=_rehacer_turnos(turnos.asignar(eid), eid))
+
+
+@app.route("/api/eventos/<int:eid>/voces", ("PUT",))
+def evento_voces(req, eid):
+    """Voces por turno del evento: la lista (nombres de Azure, en orden). Vacía = cada sección con la suya o la de Ajustes."""
+    if not db.get_evento(eid):
+        raise HTTPError(404)
+    lista = turnos.limpiar(req.json().get("voces"))
+    db.set_voces_turno(eid, json.dumps(lista) if lista else "")
+    log.info("%s puso %d voces por turno en el evento #%s", req.user["usuario"], len(lista), eid)
+    cambian, otros = turnos.asignar(eid, limpiar_si_vacio=True), set()
+    if not lista:   # las que estén también en otro evento con voces por turno toman la de ese
+        sueltas, otros = turnos.soltar([s["id"] for s in db.get_secciones_by_evento(eid)])
+        cambian += [x for x in sueltas if x not in cambian]
+    return ok(voces=lista, voces_cambian=_rehacer_turnos(cambian, otros | {eid}))
+
+
+# Secciones que cambiaron de voz por turno: se vuelven a generar en segundo plano, una por una.
+# La sección sale de la cola antes de generarse: si vuelve a cambiar de voz mientras tanto, se encola otra
+# vez y se genera de nuevo con la voz buena. Al vaciarse la cola se preparan todos los eventos que se tocaron.
+_turnos_cola = []
+_turnos_lock = threading.Lock()
+_turnos_estado = {"activo": False, "actual": None, "eventos": set()}
+
+
+def _rehacer_turnos(ids, eventos=None):
+    """Encola la voz de esas secciones y los eventos a preparar al final (un id o varios).
+    Devuelve cuántas secciones se encolaron."""
+    ids = [int(x) for x in ids or []]
+    if not ids:
+        return 0
+    with _turnos_lock:
+        for sid in ids:
+            if sid not in _turnos_cola:
+                _turnos_cola.append(sid)
+        if isinstance(eventos, int):
+            eventos = [eventos]
+        _turnos_estado["eventos"].update(int(e) for e in eventos or () if e)
+        arrancar = not _turnos_estado["activo"]
+        _turnos_estado["activo"] = True
+    if arrancar:
+        threading.Thread(target=_turnos_trabajo, daemon=True, name="hamna-turnos").start()
+    return len(ids)
+
+
+def _turnos_trabajo():
+    while True:
+        with _turnos_lock:
+            if not _turnos_cola:
+                # se apaga dentro del candado: lo que llegue después arranca otro hilo
+                eventos, _turnos_estado["eventos"] = _turnos_estado["eventos"], set()
+                _turnos_estado.update(activo=False, actual=None)
+                break
+            sid = _turnos_cola.pop(0)
+            _turnos_estado["actual"] = sid
+        try:
+            _generate_tts(sid)
+        except Exception as e:
+            log.warning("No pude volver a generar la voz por turno de la sección #%s: %s", sid, e)
+    for e in sorted(eventos):
+        _prep_bg(e)
 
 
 @app.route("/api/eventos/<int:eid>/secciones/<int:sid>/contabilizable", ("PUT",))
@@ -1504,7 +1668,8 @@ def _prog_rows(eventos=None):
             nums[eid] = {"num_auto": ev.get("num_auto"), "num": ev.get("num"), "numero": ev.get("numero")}
         r.update(nums[eid])                     # número de edición / emisión
         r["duracion"] = durs.get(eid) or 0
-        r["conexiones"] = conex[eid]
+        r["conex_propias"] = bool(r.get("conex_propias"))
+        r["conexiones"] = db.get_prog_conexiones(r["id"]) if r["conex_propias"] else conex[eid]
         try:
             nxt = engine.next_run(r, now) if r["activo"] else None
         except Exception as e:
@@ -1801,6 +1966,27 @@ def zonas(req):
                   "zonas": [{"id": z, "nombre": n} for z, n in tz.ZONAS if tz.valid(z)]})
 
 
+@app.route("/api/dias-sin-tx")
+def dias_sin_tx_get(req):
+    """Días sin transmisión del nodo: ningún evento sale esos días (también los de «una sola vez»)."""
+    hoy = dt.date.today().isoformat()
+    dias = [d for d in (settings.get("dias_sin_tx") or "").split(",") if d]
+    return ok(dias=dias, proximos=[d for d in dias if d >= hoy])
+
+
+@app.route("/api/dias-sin-tx", ("PUT",))
+def dias_sin_tx_put(req):
+    sin = req.json().get("dias") or []
+    if isinstance(sin, str):
+        sin = sin.replace(";", ",").split(",")
+    dias = sorted({parse_date(str(d).strip()).isoformat() for d in sin if str(d).strip()})
+    if len(dias) > 366:
+        raise ValueError("Demasiados días sin transmisión (máximo 366)")
+    settings.save({"dias_sin_tx": ",".join(dias)})
+    log.info("%s dejó %d días sin transmisión en el nodo", req.user["usuario"], len(dias))
+    return ok(dias=dias)
+
+
 @app.route("/api/programacion", ("POST",))
 def prog_new(req):
     f = _prog_fields(req.json())
@@ -1983,11 +2169,12 @@ NUM_KEYS = {"azure_rate": int, "azure_pitch": int, "anuncio_max_seg": int, "anun
             "google_rate": int, "google_pitch": float, "eleven_stability": int, "eleven_similarity": int,
             "eleven_speed": int,
             "pause_tx_time": float, "pause_duration": float, "pause_alert_before": float,
-            "ptt_on_delay": float, "retroceso_secs": float, "section_gap": float,
+            "ptt_on_delay": float, "ptt_off_delay": float, "retroceso_secs": float, "section_gap": float,
             "normalize_target": float, "pause_volume": int, "ab_keep": int, "ab_recv_keep": int,
             "tg_recordar_dias": int, "hub_alerta_min": int, "rec_silencio_min": int, "rec_max_min": int,
             "rec_dias": int, "avisos_cada_min": int}
-BOOL_KEYS = {"sin_rf", "avisos_on", "rc_on", "pause_enabled", "retroceso_enabled", "section_normalize", "keep_originals", "keep_previous",
+BOOL_KEYS = {"cxa_on", "cxa_voz", "cxa_tg", "cxa_entrante", "cxa_saliente", "cxa_desconexion",
+             "sin_rf", "avisos_on", "rc_on", "pause_enabled", "retroceso_enabled", "section_normalize", "keep_originals", "keep_previous",
              "tg_enabled", "tg_on_error", "tg_on_preflight", "tg_on_sync", "tg_on_start", "tg_on_end",
              "tg_on_upcoming", "tg_on_section", "tg_on_backup", "tg_on_anuncio", "tg_on_health", "tg_on_collab", "tg_bot_on", "tg_collab_dm", "ab_tg_on", "hub_on", "tg_on_nodes", "rec_tg", "tg_on_rec", "ab_enabled", "ab_node_on", "ab_cloud_on", "ab_sin_claves_nodo", "ab_sin_claves_nube", "ab_sin_claves_tg", "tts_fallback"}
 STR_KEYS = {"backend", "node", "asl_mode", "asl_flush_cmd", "irlp_env", "irlp_key_cmd",
@@ -1995,7 +2182,8 @@ STR_KEYS = {"backend", "node", "asl_mode", "asl_flush_cmd", "irlp_env", "irlp_ke
             "azure_voice", "azure_style", "espeak_voice", "tg_chat", "tg_upcoming_mins",
             "google_voice", "eleven_voice", "eleven_voice_name", "eleven_model",
             "ab_hora", "ab_node_url", "ab_node_pin", "ab_cloud_folder", "hub_url", "hub_pin", "rec_auto", "rec_titulo",
-            "url_dominios", "url_cafile", "avisos_url", "avisos_destino"}
+            "url_dominios", "url_cafile", "avisos_url", "avisos_destino",
+            "cxa_frase_entrante", "cxa_frase_saliente", "cxa_frase_desconexion"}
 
 
 @app.route("/api/fuente-avisos/estado")
@@ -2095,6 +2283,11 @@ def ajustes_save(req):
         if bad:
             raise ValueError("Minutos de aviso inválidos: usa números de 1 a 1440 separados por coma")
         upd["tg_upcoming_mins"] = ", ".join(str(m) for m in notify.upcoming_minutes(upd))
+    if "ptt_off_delay" in upd and not 0 <= upd["ptt_off_delay"] <= 5:
+        raise ValueError("Silencio al final: de 0 a 5 s")
+    for ev in conexaviso.EVENTOS:
+        if conexaviso.clave_frase(ev) in upd:
+            upd[conexaviso.clave_frase(ev)] = conexaviso.validar_frase(upd[conexaviso.clave_frase(ev)])
     if "ab_hora" in upd and not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", upd["ab_hora"]):
         raise ValueError("Hora del respaldo inválida (HH:MM)")
     if "rec_titulo" in upd:

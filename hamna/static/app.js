@@ -423,6 +423,7 @@ async function poll() {
   renderSys(s.sys, s.version);
   renderLive(s.envivo);
   renderHealthBadge(s.salud);
+  renderAsterisk(s.asterisk);
   S.rec = s.grabacion || {}; S.recAt = Date.now();
   renderRec();
   if (S.tab === "grab" && !!S.rec.grabando !== !!S.recLista) loadGrab();
@@ -500,6 +501,7 @@ async function loadProg() {
   $("#evCnt").textContent = prog.length || "";
   S.progLoaded = Date.now();
   renderProg();
+  renderDiasNodo();
   loadCronEntries().then((ch) => { if (ch && S.tab === "prog") renderProg(); });
 }
 const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
@@ -540,30 +542,121 @@ function renderProg() {
   S.prog = S.prog.slice().sort((a, b) => rank(a) - rank(b));
   // La franja del próximo evento va pegada encima de su tarjeta
   const nxt = S.prog.find((p) => p.activo && p.faltan_s != null && p.evento_id !== live);
-  el.innerHTML = S.prog.map((p) => progCard(p, { live, today, next: p === nxt, acciones: `
+  el.innerHTML = S.prog.map((p) => progCard(p, { live, today, next: p === nxt, interruptor: true, acciones: `
         <button class="btn sm primary" data-act="tx" data-id="${p.evento_id}" data-n="${esc(p.evento_nombre)}">📡 Transmitir ahora</button>
-        <button class="btn sm ok-soft" data-act="edit" data-id="${p.id}">Editar</button>
-        <button class="btn sm neutral" data-act="toggle" data-id="${p.id}">${p.activo ? "Desactivar" : "Activar"}</button>
-        <button class="btn sm danger-soft" data-act="del" data-id="${p.id}">Borrar</button>` })).join("");
+        <button class="btn sm ok-soft" data-act="edit" data-id="${p.id}">✏️ ${LG("Editar", "Edit")}</button>
+        <button class="btn sm ghost" data-act="links" data-id="${p.id}" title="${LG("Conexiones automáticas de esta programación", "Automatic connections of this schedule")}">🔗</button>
+        <button class="btn sm ghost" data-act="del" data-id="${p.id}" title="${LG("Borrar", "Delete")}">🗑</button>` })).join("");
   $("#nextCard").classList.add("hidden");
   tickProg();
 }
+/* Días sin transmisión del nodo: ningún evento sale esos días (también los de «una sola vez»); los anuncios sí */
+async function renderDiasNodo() {
+  const box = $("#diasNodo"); if (!box) return;
+  let d; try { d = await api("api/dias-sin-tx"); } catch { box.innerHTML = ""; return; }
+  const prox = d.proximos || [];
+  box.innerHTML = `<span class="muted">🚫 ${LG("Días sin transmisión del nodo", "Node days off")}:</span>
+    ${prox.length ? prox.slice(0, 8).map((x) => `<span class="chip warn">${esc(diaCorto(x))}</span>`).join("") + (prox.length > 8 ? ` <span class="muted">+${prox.length - 8}</span>` : "")
+      : `<span class="muted">${LG("ninguno", "none")}</span>`}
+    ${S.me && S.me.rol === "lectura" ? "" : `<button type="button" class="btn sm" id="diasNodoEdit">${LG("Editar", "Edit")}</button>`}`;
+  const b = $("#diasNodoEdit"); if (b) b.onclick = () => diasNodoForm(d.dias || []);
+}
+function diasNodoForm(inicial) {
+  let dias = inicial.slice();
+  openModal(LG("Días sin transmisión del nodo", "Node days off"), `<form id="dnForm">
+    <p class="muted" style="margin:0 0 10px">${LG("Ningún evento sale esos días, tampoco los programados «una sola vez», y no cuentan para la numeración. Los anuncios y la fuente de avisos sí salen. Agrégalos antes de que pasen: un día que ya pasó cambia la numeración de lo que salió ese día.",
+      "No event goes out on those days, not even the ones scheduled «once», and they don't count for the numbering. Announcements and the alerts source still go out. Add them before they come: a past day changes the numbering of what went out that day.")}</p>
+    <div class="row gap"><input type="date" id="dnDia"><button type="button" class="btn sm" id="dnAdd">＋ ${LG("Agregar", "Add")}</button></div>
+    <div class="row gap wrap" id="dnList" style="margin-top:10px"></div>
+    <div class="modal-actions"><button type="button" class="btn" onclick="closeModal()">${LG("Cancelar", "Cancel")}</button><button class="btn primary">${LG("Guardar", "Save")}</button></div></form>`);
+  const hoy = new Date().toISOString().slice(0, 10);
+  const pinta = () => {
+    $("#dnList").innerHTML = dias.length ? dias.map((x) => `<span class="chip warn ${x < hoy ? "off" : ""}">${esc(diaCorto(x, true))}
+      <button type="button" class="btn-x" data-quita="${esc(x)}" aria-label="${LG("Quitar", "Remove")}">✕</button></span>`).join("")
+      : `<span class="muted">${LG("Sin días: todos los eventos salen como están programados.", "No days: every event goes out as scheduled.")}</span>`;
+  };
+  $("#dnAdd").onclick = () => {
+    const v = $("#dnDia").value;
+    if (!v) return toast(LG("Elige un día", "Pick a day"), true);
+    if (!dias.includes(v)) { dias.push(v); dias.sort(); }
+    $("#dnDia").value = ""; pinta();
+  };
+  $("#dnList").onclick = (e) => {
+    const x = e.target.closest("[data-quita]"); if (!x) return;
+    dias = dias.filter((d) => d !== x.dataset.quita); pinta();
+  };
+  $("#dnForm").onsubmit = async (e) => {
+    e.preventDefault();
+    await run(() => api("api/dias-sin-tx", { method: "PUT", json: { dias } }), LG("Días guardados", "Days saved"));
+    closeModal(); loadProg();
+  };
+  pinta();
+}
 /* Tarjeta de una programación (Programación y «Mis secciones» del colaborador) */
-function progCard(p, { live = null, today = "", next = false, acciones = "" } = {}) {
+function progCard(p, { live = null, today = "", next = false, acciones = "", interruptor = false } = {}) {
     const isToday = p.proxima && p.proxima.startsWith(today);
     const strip = next ? `<div class="next-strip"><div><span class="lbl">Próximo evento</span>
         <small>${esc(p.proxima)}</small></div><div class="cd" id="nextLeft" data-left="${p.faltan_s}"></div></div>` : "";
     return `<div class="prog-slot ${next ? "is-next" : ""}">${strip}<div class="card ${!p.activo ? "off" : ""} ${live === p.evento_id ? "live" : isToday ? "today" : ""}">
       <div class="row" style="justify-content:space-between"><span class="when">${esc(p.hora_local || p.hora)}${p.nodo_zona_corta ? `<small class="zone">${esc(p.nodo_zona_corta)}</small>` : ""}</span>
-        ${live === p.evento_id ? '<span class="chip live">AL AIRE</span>' : isToday ? '<span class="chip ok">HOY</span>' : ""}</div>
+        <span class="row gap">${live === p.evento_id ? '<span class="chip live">AL AIRE</span>' : isToday ? '<span class="chip ok">HOY</span>' : ""}
+        ${interruptor ? `<label class="switch" title="${p.activo ? LG("Activa: clic para pausarla", "Active: click to pause it") : LG("Pausada: clic para activarla", "Paused: click to activate it")}"><input type="checkbox" data-progon="${p.id}" ${p.activo ? "checked" : ""}><span></span></label>` : ""}</span></div>
       <h3>${esc(p.evento_nombre)} ${numChip(p)}</h3>
       <div class="meta">${esc(recText(p))}${p.evento_tipo ? " · " + esc(p.evento_tipo) : ""}</div>
       ${p.zona && p.zona !== p.nodo_zona ? `<div class="meta here">Se emite desde: <b>${esc(p.hora)} ${esc(p.zona_corta || zoneShort(p))}</b></div>` : ""}
       ${p.cambio ? `<div class="meta tz-warn">${esc(cambioText(p.cambio))}</div>` : ""}
       ${progFinTxt(p)}${(p.saltos || []).length ? `<div class="meta prog-saltos">${LG("No sale", "Not on air")}: ${p.saltos.map((d) => `<s>${esc(diaCorto(d))}</s>`).join(" · ")}</div>` : ""}
       <div class="meta" data-left="${p.faltan_s ?? ""}">${p.activo ? (p.proxima ? "Próxima: " + esc(p.proxima) + " · en <b class='left'>" + fmtLeft(p.faltan_s) + "</b>" : "Sin próximas fechas") : "Desactivada"}</div>
+      ${p.conex_propias ? `<div class="meta">🔗 ${LG("Conexiones propias", "Own connections")}: ${(p.conexiones || []).length ? (p.conexiones || []).map((a) => linkText(a)).join(" · ") : LG("ninguna", "none")}</div>` : ""}
       ${progTimeline(p)}
       <div class="actions">${acciones}</div></div></div>`;
+}
+/* Conexiones de una programación: las del evento (como siempre) o propias (issue #14). Cada cambio se guarda
+   al momento, como en el evento; a mano el evento usa las suyas. */
+async function progLinks(p) {
+  const [d, info] = await Promise.all([run(() => api(`api/programacion/${p.id}/conexiones`)), getInfo()]);
+  const sis = info.sistemas || {};
+  const guarda = async (propias, items, msg) => {
+    try {
+      Object.assign(d, await run(() => api(`api/programacion/${p.id}/conexiones`, { method: "PUT", json: { propias, items } }), msg));
+      loadProg();
+    } catch { /* el aviso ya salió; se vuelve a mostrar como estaba */ }
+    pinta();
+  };
+  const fila = (a, i, editable) => `<div class="link-row" data-i="${i}">
+      <span class="when">${linkWhen(a)}</span>
+      <span><span class="chip ${a.sistema}">${a.sistema.toUpperCase()}</span> ${linkText(a)}</span>
+      ${editable ? `<span class="mini"><button type="button" class="btn" data-pl="edit" title="${LG("Editar", "Edit")}">✎</button><button type="button" class="btn" data-pl="rm" title="${LG("Quitar", "Remove")}">✕</button></span>` : "<span></span>"}</div>`;
+  const pinta = () => {
+    const lista = d.propias ? d.items : d.evento;
+    openModal(LG("Conexiones de esta programación", "Connections of this schedule"), `
+      <p class="muted" style="margin:0 0 10px"><b>${esc(p.evento_nombre)}</b> · ${esc(recText(p))} · ${esc(p.hora_local || p.hora)}</p>
+      <div class="seg" id="plSeg"><button type="button" data-propias="0" class="${d.propias ? "" : "active"}">${LG("Las del evento", "The event's")} (${d.evento.length})</button>
+        <button type="button" data-propias="1" class="${d.propias ? "active" : ""}">${LG("Propias de esta programación", "Own for this schedule")}</button></div>
+      <p class="muted" style="margin:0 0 8px">${d.propias
+        ? LG("Cuando esta programación lanza el evento, se usan estas en lugar de las del evento. Si lanzas el evento a mano, se usan las del evento.", "When this schedule starts the event, these are used instead of the event's. If you start the event by hand, the event's are used.")
+        : LG("Se usan las del evento (se editan en Eventos → el evento). Elige «Propias» para que este horario conecte a otro lado.", "The event's are used (edit them in Events → the event). Pick «Own» so this time slot connects somewhere else.")}</p>
+      <div id="plList">${lista.length ? lista.map((a, i) => fila(a, i, d.propias)).join("") : `<p class="muted">${LG("No conecta ni desconecta nada.", "It doesn't connect or disconnect anything.")}</p>`}</div>
+      ${d.propias ? `<div class="row gap wrap" style="margin-top:8px"><button type="button" class="btn" id="plAdd">+ ${LG("Agregar conexión o desconexión", "Add a connection or disconnection")}</button>
+        ${!d.items.length && d.evento.length ? `<button type="button" class="btn ghost" id="plCopia">${LG("Copiar las del evento", "Copy the event's")}</button>` : ""}</div>` : ""}
+      <div class="modal-actions"><button type="button" class="btn primary" onclick="closeModal()">${LG("Listo", "Done")}</button></div>`);
+    $("#plSeg").onclick = (e) => {
+      const b = e.target.closest("[data-propias]"); if (!b) return;
+      const propias = b.dataset.propias === "1";
+      if (propias !== d.propias) guarda(propias, d.items, propias ? LG("Usa sus propias conexiones", "Uses its own connections") : LG("Usa las del evento", "Uses the event's"));
+    };
+    const add = $("#plAdd");
+    if (add) add.onclick = () => linkForm(null, sis, (a) => guarda(true, [...d.items, a], LG("Conexión agregada", "Connection added")));
+    const copia = $("#plCopia");
+    if (copia) copia.onclick = () => guarda(true, d.evento.map(({ id, ...a }) => a), LG("Copiadas", "Copied"));
+    $("#plList").onclick = async (e) => {
+      const b = e.target.closest("[data-pl]"); if (!b) return;
+      const i = +b.closest(".link-row").dataset.i;
+      if (b.dataset.pl === "rm") guarda(true, d.items.filter((_, j) => j !== i), LG("Quitada", "Removed"));
+      else linkForm(d.items[i], sis, (n) => guarda(true, d.items.map((x, j) => (j === i ? n : x)), LG("Guardada", "Saved")));
+    };
+  };
+  pinta();
 }
 function tickProg() {
   if (S.tab !== "prog" || !S.progLoaded) return;
@@ -584,14 +677,18 @@ $("#progList").onclick = async (e) => {
   const id = +b.dataset.id, p = S.prog.find((x) => x.id === id);
   if (b.dataset.act === "tx") return txStart(id, b.dataset.n);
   if (b.dataset.act === "edit") return progForm(p);
-  if (b.dataset.act === "toggle") {
-    await run(() => api("api/programacion/" + id, { method: "PUT", json: { ...p, activo: !p.activo } }));
-    return loadProg();
-  }
+  if (b.dataset.act === "links") return progLinks(p);
   if (b.dataset.act === "del" && (await confirmBox(`¿Borrar la programación de «${p.evento_nombre}» a las ${p.hora}?`, "Borrar"))) {
     await run(() => api("api/programacion/" + id, { method: "DELETE" }), "Borrada"); loadProg();
   }
 };
+$("#progList").addEventListener("change", async (e) => {
+  const t = e.target.closest("[data-progon]"); if (!t) return;
+  const p = S.prog.find((x) => x.id === +t.dataset.progon); if (!p) return;
+  try { await run(() => api("api/programacion/" + p.id, { method: "PUT", json: { ...p, activo: t.checked } }), t.checked ? LG("Programación activada", "Schedule activated") : LG("Programación pausada", "Schedule paused")); }
+  catch { t.checked = !t.checked; }
+  loadProg();
+});
 $("#btnNewProg").onclick = async () => {
   if (!S.eventos.length) await loadProg();
   if (!S.eventos.length) return toast("Primero crea un evento en la pestaña Eventos", true);
@@ -653,9 +750,12 @@ async function progForm(p) {
   const zs = S.zonas.zonas.slice();
   if (p.zona && !zs.some((z) => z.id === p.zona)) zs.push({ id: p.zona, nombre: p.zona });
   openModal(p.id ? "Editar programación" : "Programar evento", `
-    <form id="pf">
+    <form id="pf" class="an-form" autocomplete="off">
       <label>Evento<select name="evento_id">${S.eventos.map((e) =>
         `<option value="${e.id}" ${e.id === p.evento_id ? "selected" : ""}>${esc(e.nombre)}</option>`).join("")}</select></label>
+      <div class="an-sec"><b>${LG("Cuándo", "When")}</b>
+      <div class="seg" id="pfRec">${Object.entries(REC).map(([k, v]) => `<button type="button" data-rec="${k}">${v}</button>`).join("")}</div>
+      <input type="hidden" name="recurrencia" value="${esc(p.recurrencia)}">
       <div class="grid2">
         <label>Fecha (o primera fecha)<input type="date" name="fecha" value="${esc(p.fecha)}" required></label>
         <label>Hora <span class="utc-hint" id="utcHint" translate="no"></span><input type="time" name="hora" value="${esc(p.hora)}" required></label>
@@ -663,10 +763,9 @@ async function progForm(p) {
       <label>Zona horaria del programa<select name="zona">${zs.map((z) =>
         `<option value="${esc(z.id)}" ${z.id === (p.zona || "") ? "selected" : ""}>${esc(z.nombre)} ${esc(utcLabel(z.id || S.zonas.nodo))}</option>`).join("")}</select>
         <small>La hora y el día se toman en esa zona y HAMNA los convierte a la hora del nodo para cada fecha: si esa zona cambia de horario, el evento se recorre solo. Zona del nodo: ${esc(S.zonas.nodo || "—")}.</small></label>
-      <label>Se repite<select name="recurrencia">${Object.entries(REC).map(([k, v]) =>
-        `<option value="${k}" ${k === p.recurrencia ? "selected" : ""}>${v}</option>`).join("")}</select>
-        <small id="recHint"></small></label>
-      <div id="pfSerie">
+      <small class="muted an-hint" id="recHint"></small>
+      </div>
+      <div id="pfSerie" class="an-sec"><b>${LG("Excepciones (opcional)", "Exceptions (optional)")}</b>
         <label>Hasta (opcional)<input type="date" name="hasta" value="${esc(p.hasta || "")}">
           <small>Último día de la serie. Vacío = sigue sin fin.</small></label>
         <label>No sale estos días
@@ -674,7 +773,8 @@ async function progForm(p) {
           <small>Días en que no se transmite aunque la repetición diga que toca (Navidad, Año Nuevo, un concurso…). Tampoco cuentan para la numeración.</small></label>
         <div class="row gap wrap" id="pfSinList"></div>
       </div>
-      <label class="check"><input type="checkbox" name="activo" ${p.activo ? "checked" : ""}> Activa</label>
+      <div class="an-sec pf-activa"><label class="switch"><input type="checkbox" name="activo" ${p.activo ? "checked" : ""}><span></span></label>
+        <span><b>${LG("Activa", "Active")}</b> <small class="muted">${LG("Si la pausas, no sale al aire hasta que la vuelvas a prender.", "If you pause it, it doesn't go on air until you turn it back on.")}</small></span></div>
       <div class="modal-actions"><button type="button" class="btn" onclick="closeModal()">Cancelar</button>
       <button class="btn primary">Guardar</button></div>
     </form>`);
@@ -693,6 +793,12 @@ async function progForm(p) {
       <button type="button" class="btn-x" data-quita="${esc(d)}" aria-label="${LG("Quitar", "Remove")}">✕</button></span>`).join("");
   };
   const serie = () => $("#pfSerie").classList.toggle("hidden", f.recurrencia.value === "ninguna");
+  const setRec = (r) => {
+    f.recurrencia.value = r;
+    $$("#pfRec button").forEach((b) => b.classList.toggle("active", b.dataset.rec === r));
+    hint(); serie();
+  };
+  $("#pfRec").onclick = (e) => { const b = e.target.closest("[data-rec]"); if (b) setRec(b.dataset.rec); };
   $("#pfSinAdd").onclick = () => {
     const v = $("#pfSinDia").value;
     if (!v) return toast(LG("Elige un día", "Pick a day"), true);
@@ -703,7 +809,7 @@ async function progForm(p) {
     const b = e.target.closest("[data-quita]"); if (!b) return;
     sinDias = sinDias.filter((d) => d !== b.dataset.quita); pintaSin();
   };
-  pintaSin(); serie();
+  pintaSin(); setRec(f.recurrencia.value || "semanal");
   f.oninput = () => { hint(); utc(); serie(); }; f.onchange = utc; hint(); utc();
   f.onsubmit = async (e) => {
     e.preventDefault();
@@ -758,7 +864,7 @@ async function loadEvento(id) {
       <div class="sec-row" data-idx="${i}" data-id="${s.id}">
         <span class="n">${i + 1}</span>
         <span class="name"><span class="chip ${s.tipo}">${s.tipo}</span> ${esc(s.nombre)}${s.regenerar_antes ? " 🔄" : ""}${s.url ? ' <span title="' + LG("Texto desde una dirección", "Text from an address") + '">🌐</span>' : ""}
-          <small>${fmt(s.duracion)}${s.tiene_audio ? "" : " · ⚠ sin audio"}</small></span>
+          <small>${fmt(s.duracion)}${s.tiene_audio ? "" : " · ⚠ sin audio"}${secVozTxt(s, ev)}</small></span>
         <label class="check" title="Cuenta para {num_secciones}" style="margin:0"><input type="checkbox" data-cont ${s.contabilizable ? "checked" : ""}></label>
         <span class="mini">
           <button class="btn" data-mv="-1" ${i === 0 ? "disabled" : ""} title="Mover arriba">↑</button>
@@ -767,10 +873,12 @@ async function loadEvento(id) {
         </span>
       </div>`).join("") : `<p class="empty">Este evento no tiene secciones.</p>`}</div>
     <div class="row gap" style="margin-top:12px"><button class="btn" id="evAdd">+ Agregar secciones</button></div>
+    <div class="links" id="evVoces"></div>
     <div class="links" id="evLinks"></div>
     <div class="links" id="evSync"></div>
     <div class="links" id="evShare"></div>`;
   renderLinks(ev);
+  renderVoces(ev);
   renderSync(ev);
   renderShare(ev);
   $("#evTx").onclick = () => txStart(ev.id, ev.nombre);
@@ -789,10 +897,10 @@ async function loadEvento(id) {
     if (b && b.dataset.mv) {
       const ids = secs.map((s) => s.id), i = ids.indexOf(sid), j = i + +b.dataset.mv;
       [ids[i], ids[j]] = [ids[j], ids[i]];
-      await run(() => api(`api/eventos/${ev.id}/orden`, { method: "PUT", json: { ids } }));
+      vocesAviso(await run(() => api(`api/eventos/${ev.id}/orden`, { method: "PUT", json: { ids } })));
       loadEvento(ev.id);
     } else if (b && "rm" in b.dataset) {
-      await run(() => api(`api/eventos/${ev.id}/secciones/${sid}`, { method: "DELETE" }));
+      vocesAviso(await run(() => api(`api/eventos/${ev.id}/secciones/${sid}`, { method: "DELETE" })));
       loadEventos();
     }
   };
@@ -802,6 +910,60 @@ async function loadEvento(id) {
     await run(() => api(`api/eventos/${ev.id}/secciones/${sid}/contabilizable`, { method: "PUT", json: { value: e.target.checked } }));
     loadEvento(ev.id);
   };
+}
+/* ── Voces por turno (issue #7) ───────────────────────────────────────────── */
+const vozCorta = (n) => String(n || "").replace(/^[a-z]{2,3}-[A-Z0-9]{2,8}-/, "").replace(/Neural$/, "");
+/* En el renglón de una sección de voz: con qué voz sale y si se está generando otra vez */
+function secVozTxt(s, ev) {
+  if (s.tipo !== "TTS") return "";
+  let v = "";
+  if (s.voz_propia) v = vozCorta((anVozDe(s) || {}).azure_voice);
+  else if ((ev.voces || []).length && s.voz_turno) v = vozCorta((anVozDe({ voz: s.voz_turno }) || {}).azure_voice) + " · " + LG("turno", "rotation");
+  return (v ? ` · 🎙 <span translate="no">${esc(v)}</span>` : "") + (s.generando ? " · ⏳ " + LG("generando la voz", "generating the voice") : "");
+}
+function vocesAviso(r) {
+  const n = r && r.voces_cambian;
+  if (n) toast(LG(`${n} sección${n === 1 ? "" : "es"} cambia${n === 1 ? "" : "n"} de voz por turno: se generan otra vez en segundo plano`,
+    `${n} section${n === 1 ? "" : "s"} change voice by rotation: regenerating in the background`));
+}
+async function renderVoces(ev) {
+  const box = $("#evVoces"); if (!box) return;
+  const tts = ev.secciones.filter((s) => s.tipo === "TTS");
+  if (!tts.length && !(ev.voces || []).length) { box.innerHTML = ""; return; }
+  const azure = ((S.cfg && S.cfg.tts_engine) || "azure") === "azure";
+  const lista = (ev.voces || []).slice();
+  const libres = tts.filter((s) => !s.voz_propia).length;
+  const pinta = () => {
+    box.innerHTML = `<h3>🎙 Voces por turno</h3>
+      <p class="muted" style="margin:0 0 8px">${LG(`Las secciones de voz sin voz propia (${libres} en este evento) toman una voz de la lista por turno, en el orden del evento: la primera la voz 1, la segunda la voz 2… y vuelta a empezar. Las de audio no gastan turno y la voz propia de una sección sigue mandando.`,
+        `Voice sections without their own voice (${libres} in this event) take a voice from the list in turn, in the event's order: the first one voice 1, the second voice 2… and around again. Audio sections don't use a turn and a section's own voice still wins.`)}</p>
+      ${azure ? "" : `<p class="warn-txt">⚠ ${LG("Las voces por turno son de Azure: con otro motor de voz (Ajustes → Voz) no se usan.", "Rotation voices are Azure voices: with another voice engine (Settings → Voice) they aren't used.")}</p>`}
+      ${lista.map((n, i) => `<div class="link-row"><span class="when">${LG("Voz", "Voice")} ${i + 1}</span><span translate="no">${esc(vozCorta(n))} <small class="muted">${esc(n)}</small></span>
+        <span class="mini"><button class="btn" data-vmv="-1" data-i="${i}" ${i ? "" : "disabled"}>↑</button><button class="btn" data-vmv="1" data-i="${i}" ${i < lista.length - 1 ? "" : "disabled"}>↓</button><button class="btn" data-vrm="${i}">✕</button></span></div>`).join("")
+        || `<p class="muted" style="margin:0 0 8px">${LG("Sin voces por turno: cada sección sale con la suya o con la de Ajustes.", "No rotation voices: each section uses its own or the one in Settings.")}</p>`}
+      <div class="row gap wrap" style="margin-top:8px"><select id="evVozSel" style="max-width:320px"><option value="">${LG("Cargando voces…", "Loading voices…")}</option></select>
+        <button type="button" class="btn" id="evVozAdd">＋ ${LG("Agregar", "Add")}</button>
+        <button type="button" class="btn primary" id="evVozSave">${LG("Guardar voces", "Save voices")}</button></div>`;
+    const sel = $("#evVozSel");
+    const llena = () => {
+      sel.innerHTML = (S.anVoces || []).map((v) => `<option value="${esc(v.name)}">${esc(v.display)} · ${esc(v.locale)}</option>`).join("");
+    };
+    if (S.anVoces) llena();
+    else if (azure) api("api/anuncios/voces").then((r) => { S.anVoces = r.voces; llena(); })
+      .catch((e) => { sel.innerHTML = `<option value="">${esc(e.message)}</option>`; });
+    else sel.innerHTML = "";
+    $("#evVozAdd").onclick = () => { if (!sel.value) return; lista.push(sel.value); pinta(); };
+    $("#evVozSave").onclick = async () => {
+      const r = await run(() => api(`api/eventos/${ev.id}/voces`, { method: "PUT", json: { voces: lista } }), LG("Voces guardadas", "Voices saved"));
+      vocesAviso(r); loadEvento(ev.id);
+    };
+  };
+  box.onclick = (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.vrm !== undefined) { lista.splice(+b.dataset.vrm, 1); pinta(); }
+    else if (b.dataset.vmv) { const i = +b.dataset.i, j = i + +b.dataset.vmv; [lista[i], lista[j]] = [lista[j], lista[i]]; pinta(); }
+  };
+  pinta();
 }
 /* ── Exportar secciones a un solo archivo ────────────────────────────────── */
 async function exportForm(ev) {
@@ -1143,6 +1305,10 @@ function renderSecciones() {
     $("#secList").innerHTML = SEC_HEAD + (list.length ? list.map((s) => secFila(s)).join("") : vacio);
     return;
   }
+  // Cada evento se pliega: con muchos eventos la lista abierta era larguísima. Cerrados por omisión;
+  // se recuerda cuáles abriste (hamna.secabiertos) y al buscar se abren los que coinciden.
+  let abiertos = [];
+  try { abiertos = JSON.parse(localStorage.getItem("hamna.secabiertos") || "[]"); } catch {}
   const html = S.secGrupos.grupos.map((g) => {
     const items = g.secciones.map((x, i) => ({ s: byId[x.id], fresca: x.fresca, n: i + 1 })).filter((x) => pasa(x.s));
     if (!items.length && (q || t)) return "";
@@ -1150,11 +1316,12 @@ function renderSecciones() {
     const estado = !ren.length ? `<span class="sec-lista nada" title="Marca en cada sección si se renueva en cada emisión">Marca las secciones que cambian en cada emisión</span>`
       : ok === ren.length ? `<span class="sec-lista ok">✅ Lista: ${ok} de ${ren.length} actualizadas</span>`
       : `<span class="sec-lista warn">⚠ Faltan ${ren.length - ok}: ${ok} de ${ren.length} actualizadas</span>`;
-    return `<div class="sec-grupo">
-      <div class="sec-ghead"><div><span><b>${esc(g.nombre)}</b>${g.etiqueta ? ` <span class="chip">${esc(g.etiqueta)}</span>` : ""}</span>
-        <small class="muted">${g.proxima ? "Sale " + esc(fechaCorta(g.proxima)) : "Sin programar"}${g.ultima ? " · última emisión " + esc(fechaCorta(g.ultima)) : ""}</small></div>${estado}</div>
+    const abierto = abiertos.includes(g.id) || !!(q || t);
+    return `<details class="sec-grupo sec-pliega" data-gid="${g.id}" ${abierto ? "open" : ""}>
+      <summary class="sec-ghead"><div><span><b>${esc(g.nombre)}</b> <span class="muted">(${g.secciones.length})</span>${g.etiqueta ? ` <span class="chip">${esc(g.etiqueta)}</span>` : ""}</span>
+        <small class="muted">${g.proxima ? "Sale " + esc(fechaCorta(g.proxima)) : "Sin programar"}${g.ultima ? " · última emisión " + esc(fechaCorta(g.ultima)) : ""}</small></div>${estado}</summary>
       <div class="table">${SEC_HEAD}${items.length ? items.map((x) => secFila(x.s, { evento: g.nombre, fresca: x.fresca, n: x.n })).join("") : `<p class="empty">Este evento no tiene secciones.</p>`}</div>
-    </div>`;
+    </details>`;
   }).join("");
   const sin = S.secGrupos.sin_usar.map((id) => byId[id]).filter(pasa);
   let abierto = false; try { abierto = localStorage.getItem("hamna.secsin") === "1"; } catch {}
@@ -1162,7 +1329,18 @@ function renderSecciones() {
       <div class="table">${SEC_HEAD}${sin.map((s) => secFila(s)).join("")}</div></details>` : "";
   const nGr = S.secGrupos.grupos.length;
   $("#secSub").textContent = `${S.secciones.length} secciones · ${nGr} evento${nGr === 1 ? "" : "s"}${S.secGrupos.sin_usar.length ? ` · ${S.secGrupos.sin_usar.length} sin usar` : ""}`;
-  $("#secList").innerHTML = (html + sinHtml) || vacio;
+  const nG = S.secGrupos.grupos.length;
+  const barra = nG > 1 && !(q || t) ? `<div class="sec-plegar"><button type="button" class="btn sm ghost" data-plegar="1">▾ ${LG("Abrir todos", "Expand all")}</button><button type="button" class="btn sm ghost" data-plegar="0">▸ ${LG("Cerrar todos", "Collapse all")}</button></div>` : "";
+  $("#secList").innerHTML = html || sinHtml ? barra + html + sinHtml : vacio;
+  const guarda = () => {
+    if (q || t) return;   // lo abierto por una búsqueda no se recuerda
+    const ids = $$("#secList .sec-pliega").filter((d) => d.open).map((d) => +d.dataset.gid);
+    try { localStorage.setItem("hamna.secabiertos", JSON.stringify(ids)); } catch {}
+  };
+  $$("#secList .sec-pliega").forEach((d) => (d.ontoggle = guarda));
+  $$("#secList [data-plegar]").forEach((b) => (b.onclick = () => {
+    $$("#secList .sec-pliega").forEach((d) => (d.open = b.dataset.plegar === "1")); guarda();
+  }));
   const det = $("#secList .sec-sin");
   if (det) det.ontoggle = () => { try { localStorage.setItem("hamna.secsin", det.open ? "1" : "0"); } catch {} };
 }
@@ -1428,6 +1606,7 @@ function showSet(k) {
   if (k === "usuarios") loadUsers();
   if (k === "celulares") loadMoviles();
   if (k === "avisos") loadBotSt();
+  if (k === "cxa") loadCxa();
   if (k === "nodo") loadHubSt();
   if (k === "grabacion") {
     recTituloPrev();
@@ -2162,6 +2341,53 @@ $("#cbLogout").onclick = logoutNow;
 $("#cbPw").onclick = openPerfil;
 /* ── Salud del equipo ─────────────────────────────────────────────────────── */
 const SALUD_ICO = { ok: "✅", nd: "➖", aviso: "⚠️", grave: "❌" };
+/* ── Cambios de Asterisk sin aplicar ─────────────────────────────────────────
+   Cuando rpt.conf cambió después de que arrancó Asterisk (un código DTMF, un tono o una edición a mano),
+   una franja en todas las pestañas lo dice; el administrador lo aplica desde ahí. */
+function renderAsterisk(a) {
+  const box = $("#astBanner");
+  if (!box) return;
+  S.asterisk = a || {};
+  const ap = (a && a.aplicando) || {};
+  const aplicando = ap.estado === "aplicando";
+  if (!a || !a.disponible || (!a.pendiente && !aplicando && !ap.estado)) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+  box.classList.remove("hidden");
+  if (aplicando) {
+    box.innerHTML = `<b>⏳ ${esc(ap.mensaje || LG("Aplicando…", "Applying…"))}</b><div class="muted" style="font-size:.84rem">${LG("Los enlaces se cortan unos segundos y se reconectan solos.", "Links drop for a few seconds and reconnect by themselves.")}</div>`;
+    return;
+  }
+  if (!a.pendiente) {   // resultado de la última vez
+    box.innerHTML = `<b>${ap.estado === "ok" ? "✅" : "❌"} ${esc(ap.mensaje || "")}</b>`;
+    box.classList.toggle("new", ap.estado === "error");
+    return;
+  }
+  box.classList.add("new");
+  const admin = isAdmin();
+  const fallo = ap.estado === "error" ? `<div class="err" style="margin-top:4px">❌ ${esc(ap.mensaje || "")}</div>` : "";
+  box.innerHTML = `<div class="upd-head"><div><b>⚠ ${LG("rpt.conf tiene cambios que Asterisk todavía no carga", "rpt.conf has changes Asterisk hasn't loaded yet")}</b>${fallo}
+      <div class="muted" style="font-size:.84rem">${LG("Los cambios funcionan hasta reiniciar Asterisk. Los enlaces se cortan unos segundos y se reconectan solos; si hay un evento o un anuncio al aire, espera a que termine.", "Changes work only after Asterisk restarts. Links drop for a few seconds and reconnect by themselves; if an event or an announcement is on the air, it waits for it to finish.")}</div></div>
+    ${admin ? (a.puede ? `<button type="button" class="btn sm primary" id="astAplicar">${LG("Aplicar ahora", "Apply now")}</button>`
+      : `<span class="muted">${LG("Este nodo no permite reiniciar Asterisk desde la página: hazlo desde la terminal.", "This node can't restart Asterisk from the page: do it from the terminal.")}</span>`)
+      : `<span class="muted">${LG("Pídele a un administrador que lo aplique.", "Ask an administrator to apply it.")}</span>`}</div>`;
+  const b = $("#astAplicar");
+  if (b) b.onclick = () => aplicarAsterisk();
+}
+async function aplicarAsterisk(preguntar = true) {
+  if (preguntar && !(await confirmBox(LG("Se va a reiniciar Asterisk para que tome los cambios de rpt.conf. Los enlaces se cortan unos segundos y se reconectan solos. Si el nodo no vuelve, se regresa la configuración anterior. ¿Continuar?",
+    "Asterisk will restart to load the rpt.conf changes. Links drop for a few seconds and reconnect by themselves. If the node doesn't come back, the previous configuration is restored. Continue?"), LG("Reiniciar Asterisk", "Restart Asterisk")))) return;
+  try { await api("api/asterisk/aplicar", { method: "POST" }); } catch (err) { return toast(err.message, true); }
+  poll();
+}
+/* Justo después de guardar algo que cambia rpt.conf: preguntar si se aplica ya, en lugar de un aviso que se va solo */
+async function ofrecerAplicar(que) {
+  if (!isAdmin() || !(S.asterisk || {}).disponible) return;
+  try { renderAsterisk((await api("api/status")).asterisk); } catch {}
+  const a = S.asterisk || {};
+  if (!a.pendiente) return;
+  if (!a.puede) return toast(LG(`${que} quedó en rpt.conf. Funciona hasta reiniciar Asterisk (desde la terminal en este nodo).`, `${que} is in rpt.conf. It works only after Asterisk restarts (from the terminal on this node).`));
+  if (await confirmBox(LG(`${que} quedó guardado en rpt.conf, pero Asterisk lo lee hasta que se reinicia. ¿Reiniciar Asterisk ahora? Los enlaces se cortan unos segundos y se reconectan solos. Si eliges Cancelar, queda una franja arriba para aplicarlo después.`,
+    `${que} was saved to rpt.conf, but Asterisk only reads it after a restart. Restart Asterisk now? Links drop for a few seconds and reconnect by themselves. If you cancel, a banner at the top lets you apply it later.`), LG("Reiniciar ahora", "Restart now"), false)) aplicarAsterisk(false);
+}
 function renderHealthBadge(worst) {
   const b = $("#monHealth");
   if (!b) return;
@@ -5382,3 +5608,57 @@ function hzFormatos(k) {
     <label class="check"><input type="radio" name="hzf_${k}" value="12h"> 9 pm</label></div>`;
 }
 
+/* ── Ajustes → Avisos de conexión (conexaviso.py) ────────────────────────────
+   Las casillas y frases se guardan con la barra de Ajustes; aquí, los ejemplos, ▶ escuchar y
+   el anuncio robótico de ASL (telemdefault), que cambia rpt.conf y se aplica al reiniciar Asterisk. */
+async function loadCxa() {
+  let d;
+  try { d = await api("api/conexion-avisos"); } catch (e) { $("#cxaTelem").textContent = e.message; return; }
+  S.cxa = d;
+  for (const ev of ["entrante", "saliente", "desconexion"]) {
+    const inp = $(`#setForm [name="cxa_frase_${ev}"]`);
+    inp.placeholder = d.fabrica[ev];
+    $(`.cxa-ev[data-ev="${ev}"] .cxa-ej`).textContent = LG("Así queda: ", "Result: ") + "«" + d.ejemplos[ev].texto + "»";
+  }
+  renderCxaTelem(d.telemetria);
+}
+function renderCxaTelem(t) {
+  const box = $("#cxaTelem");
+  if (!t || !t.disponible) { box.innerHTML = esc((t && t.motivo) || ""); return; }
+  const donde = t.seccion && t.seccion !== t.nodo ? LG(` (viene de la plantilla [${t.seccion}])`, ` (from template [${t.seccion}])`) : "";
+  box.innerHTML = `<p style="margin:0 0 8px">${LG("Es la telemetría de app_rpt: «node 2 0 0 0 connected to node…». ", "It's app_rpt's telemetry: «node 2 0 0 0 connected to node…». ")}
+      ${t.apagado ? LG("<b>Está apagada</b> en este nodo (telemdefault = 0).", "<b>It's off</b> on this node (telemdefault = 0).")
+        : LG(`<b>Está encendida</b>: telemdefault = ${esc(t.valor)}${esc(donde)}.`, `<b>It's on</b>: telemdefault = ${esc(t.valor)}${esc(donde)}.`)}
+      ${LG("Al apagarla también se callan las confirmaciones de los comandos DTMF y los anuncios de otros nodos enlazados no cambian (eso lo decide cada nodo).", "Turning it off also silences DTMF command confirmations; what other linked nodes announce doesn't change (each node decides).")}</p>
+    <button type="button" class="btn sm ${t.apagado ? "" : "danger"}" id="cxaTelemBtn">${t.apagado ? LG("Regresar el anuncio de ASL", "Bring back the ASL announcement") : LG("Apagar el anuncio de ASL", "Turn off the ASL announcement")}</button>
+    <small class="muted" style="display:block;margin-top:6px">${LG("Cambia rpt.conf (se guarda una copia antes) y funciona al reiniciar Asterisk.", "Changes rpt.conf (a copy is saved first) and works after Asterisk restarts.")}</small>`;
+  $("#cxaTelemBtn").onclick = async () => {
+    const apagar = !t.apagado;
+    try {
+      const r = await run(() => api("api/conexion-avisos/telemetria", { method: "POST", json: { apagar } }),
+        apagar ? LG("Anuncio de ASL apagado en rpt.conf", "ASL announcement turned off in rpt.conf") : LG("Anuncio de ASL regresado en rpt.conf", "ASL announcement restored in rpt.conf"));
+      renderCxaTelem(r.telemetria);
+      ofrecerAplicar(apagar ? LG("Apagar el anuncio de ASL", "Turning off the ASL announcement") : LG("Regresar el anuncio de ASL", "Restoring the ASL announcement"));
+    } catch {}
+  };
+}
+$("#setForm").addEventListener("input", (e) => {
+  const m = (e.target.name || "").match(/^cxa_frase_(\w+)$/);
+  if (!m) return;
+  clearTimeout(S.cxaT);
+  S.cxaT = setTimeout(async () => {
+    const ej = $(`.cxa-ev[data-ev="${m[1]}"] .cxa-ej`);
+    try { const r = await api("api/conexion-avisos/ejemplo", { method: "POST", json: { evento: m[1], frase: e.target.value } }); ej.textContent = LG("Así queda: ", "Result: ") + "«" + r.texto + "»"; ej.classList.remove("err"); }
+    catch (err) { ej.textContent = err.message; ej.classList.add("err"); }
+  }, 400);
+});
+$("#setForm").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-cxa-oir]"); if (!b) return;
+  const ev = b.dataset.cxaOir;
+  busy(b, true, "…");
+  try {
+    const r = await api("api/conexion-avisos/ejemplo", { method: "POST", json: { evento: ev, frase: $(`#setForm [name="cxa_frase_${ev}"]`).value, oir: true } });
+    const a = $("#cxaAudio"); a.src = r.url; a.play().catch(() => {});
+  } catch (err) { toast(err.message, true); }
+  finally { busy(b, false); }
+});
