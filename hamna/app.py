@@ -2169,7 +2169,7 @@ NUM_KEYS = {"azure_rate": int, "azure_pitch": int, "anuncio_max_seg": int, "anun
             "google_rate": int, "google_pitch": float, "eleven_stability": int, "eleven_similarity": int,
             "eleven_speed": int,
             "pause_tx_time": float, "pause_duration": float, "pause_alert_before": float,
-            "ptt_on_delay": float, "retroceso_secs": float, "section_gap": float,
+            "ptt_on_delay": float, "ptt_off_delay": float, "retroceso_secs": float, "section_gap": float,
             "normalize_target": float, "pause_volume": int, "ab_keep": int, "ab_recv_keep": int,
             "tg_recordar_dias": int, "hub_alerta_min": int, "rec_silencio_min": int, "rec_max_min": int,
             "rec_dias": int, "avisos_cada_min": int}
@@ -2230,6 +2230,8 @@ def ajustes_save(req):
         if bad:
             raise ValueError("Minutos de aviso inválidos: usa números de 1 a 1440 separados por coma")
         upd["tg_upcoming_mins"] = ", ".join(str(m) for m in notify.upcoming_minutes(upd))
+    if "ptt_off_delay" in upd and not 0 <= upd["ptt_off_delay"] <= 5:
+        raise ValueError("Silencio al final: de 0 a 5 s")
     for ev in conexaviso.EVENTOS:
         if conexaviso.clave_frase(ev) in upd:
             upd[conexaviso.clave_frase(ev)] = conexaviso.validar_frase(upd[conexaviso.clave_frase(ev)])
