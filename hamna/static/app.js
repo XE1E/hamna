@@ -1101,7 +1101,9 @@ function serieImportar(r) {
         ${ev.aviso ? `<small class="warn-t">⚠ ${esc(ev.aviso)}</small>` : ""}</div>
       ${pl.existen ? `<div class="an-sec"><b>${LG(`${pl.existen} ya existen aquí con el mismo nombre`, `${pl.existen} already exist here with the same name`)}</b>
         <div class="seg" id="siExi"><button type="button" data-v="usar" class="active">♻ ${LG("Usar las de aquí", "Use the ones here")}</button><button type="button" data-v="nuevas">✚ ${LG("Crear otras", "Create new ones")}</button></div>
-        <small class="muted">${LG("«Usar» no las cambia: sólo las pone en el evento. Una de audio que no trae su archivo siempre usa la de aquí.", "«Use» doesn't change them: it only adds them to the event. An audio one without its file always uses the one here.")}</small></div>` : ""}
+        <small class="muted">${LG("«Usar» no las cambia: sólo las pone en el evento. Una de audio que no trae su archivo siempre usa la de aquí.", "«Use» doesn't change them: it only adds them to the event. An audio one without its file always uses the one here.")}${ev.voces.length
+          ? " " + LG("Si creas el evento, sus voces por turno sí cambian las de voz que no tengan voz propia: se vuelven a generar, también en otros eventos donde estén.",
+            "If you create the event, its rotation voices do change the voice ones without a voice of their own: they're generated again, also in other events that use them.") : ""}</small></div>` : ""}
       <details class="an-logwrap" ${pl.con_error || pl.total <= 12 ? "open" : ""}><summary>${LG("Qué va a crear", "What it will create")} <span class="muted">(${pl.total})</span></summary>
         <div class="ex-list">${pl.secciones.map(fila).join("")}</div></details>
       <div id="siProg" class="hidden" style="margin-top:12px"><progress id="siBar" max="1" value="0" style="width:100%"></progress><small id="siMsg" class="muted"></small></div>
@@ -1138,7 +1140,7 @@ function serieImportar(r) {
       if ($("#siBar")) { $("#siBar").max = j.total; $("#siBar").value = j.paso; $("#siMsg").textContent = j.mensaje; }
       if (j.estado === "trabajando") return setTimeout(poll, 1000);
       go.classList.add("hidden");
-      if (j.estado === "error") { toast(j.mensaje, true); if ($("#siMsg")) $("#siMsg").textContent = "❌ " + j.mensaje; return; }
+      if (j.estado === "error") { toast(j.mensaje, true); if ($("#siMsg")) $("#siMsg").innerHTML = "❌ " + esc(j.mensaje) + (j.errores.length ? `<br><span class="warn-t">⚠ ${j.errores.map(esc).join("<br>")}</span>` : ""); return; }
       toast(j.mensaje, !!j.errores.length);
       if ($("#siMsg")) $("#siMsg").innerHTML = "✅ " + esc(j.mensaje) + (j.errores.length ? `<br><span class="warn-t">⚠ ${j.errores.map(esc).join("<br>")}</span>` : "");
       try { S.eventos = (await api("api/eventos")).eventos; } catch {}

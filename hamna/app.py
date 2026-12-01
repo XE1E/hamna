@@ -1061,11 +1061,12 @@ def serie_importar(req):
     b = req.json()
     jid = serie.importar(b.get("token"), b, req.user["usuario"], req.user["rol"] == "admin", {
         "audio": _reemplazar_audio, "voz": _generate_tts, "preparar": _prep_bg,
-        "rehacer": lambda ids, eid: _rehacer_turnos(ids, eid)})
+        "rehacer": lambda ids, eid: _rehacer_turnos(ids, eid),
+        "compactar": lambda sid: None if settings.load().get("keep_originals", True) else _compact_section(sid)})
     return ok(id=jid)
 
 
-@app.route("/api/serie/importar/<jid>")
+@app.route("/api/serie/importar/<jid>", rol="operador")
 def serie_importar_estado(req, jid):
     return ok(**serie.estado(jid))
 
