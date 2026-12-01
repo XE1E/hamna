@@ -50,6 +50,7 @@ DEFAULTS = {
     "avisos_on": False,         # fuente de avisos (avisos.py): revisar una lista de avisos en JSON
     "avisos_url": "",           # su dirección https
     "avisos_cada_min": 5,       # cada cuántos minutos (1–60)
+    "avisos_enlace": "",          # conexión temporal antes de cada aviso (JSON, links.enlace_limpio); vacío = ninguna
     "avisos_destino": "red",    # si el aviso no lo dice: red (nodo y enlazados) | local (solo el radio)
     "avisos_voz": "",           # voz propia de los avisos (JSON como la de un anuncio); vacío = la de Ajustes
     "avisos_voces_tipo": "",    # JSON {tipo: voz}: la voz de un tipo de aviso; sin ella, la de avisos_voz

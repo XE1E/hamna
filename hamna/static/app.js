@@ -4508,7 +4508,47 @@ function anDiasTxt(d) {
   if (d === "56") return LG("Sáb y Dom", "Sat and Sun");
   return d.split("").map((i) => AN_DIAS_LARGO()[+i]).join(", ");
 }
+/* Conexión temporal de un anuncio o de los avisos (issue #14): conectar justo antes de decirlo y desconectar
+   al terminar. Solo «conectar»: nunca «desconectar todo». Si ya estaba conectado a ese nodo, no se toca. */
+const enlaceTxt = (e) => e && e.destino ? `${e.sistema.toUpperCase()} ${e.destino}${e.sistema === "asl" && e.modo && e.modo !== "transceptor" ? ` (${MODO[e.modo] || e.modo})` : ""}` : "";
+function enlaceHtml(pre, e, puede = true) {
+  e = e || {};
+  const on = !!e.destino, dis = puede ? "" : "disabled";
+  return `<div class="enl" id="${pre}Enl">
+    <label class="check"><input type="checkbox" id="${pre}EnlOn" ${on ? "checked" : ""} ${dis}> 🔗 ${LG("Conectar a otro nodo antes de decirlo", "Connect to another node before saying it")}</label>
+    <div class="enl-campos ${on ? "" : "hidden"}">
+      <div class="grid2">
+        <label class="enl-sis">${LG("Sistema", "System")}<select id="${pre}EnlSis" ${dis}><option value="asl" ${e.sistema !== "irlp" ? "selected" : ""}>ASL</option><option value="irlp" ${e.sistema === "irlp" ? "selected" : ""}>IRLP</option></select></label>
+        <label>${LG("Nodo", "Node")}<input id="${pre}EnlNodo" inputmode="numeric" maxlength="7" placeholder="2000" value="${esc(e.destino || "")}" ${dis}></label>
+        <label class="enl-modo">${LG("Modo", "Mode")}<select id="${pre}EnlModo" ${dis}>${Object.entries(MODO).map(([k, v]) => `<option value="${k}" ${k === (e.modo || "transceptor") ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+      </div>
+      <label class="check"><input type="checkbox" id="${pre}EnlDesc" ${e.desconectar === false ? "" : "checked"} ${dis}> ${LG("Desconectar al terminar", "Disconnect when finished")}</label>
+      <small class="muted">ⓘ ${LG("Solo cuando sale por 🌐 Net. Con el canal ya libre, conecta, espera unos segundos a que el enlace quede y lo dice; al terminar desconecta ese nodo y nada más. Si ya estaba conectado a ese nodo, no lo toca (ni lo desconecta).",
+        "Only when it goes out over 🌐 Net. With the channel clear, it connects, waits a few seconds for the link to settle and says it; when finished it disconnects that node and nothing else. If it was already connected to that node, it leaves it alone (and doesn't disconnect it).")}</small>
+    </div></div>`;
+}
+function enlaceVivo(pre) {
+  const box = $(`#${pre}Enl`); if (!box) return;
+  const pinta = () => {
+    box.querySelector(".enl-campos").classList.toggle("hidden", !$(`#${pre}EnlOn`).checked);
+    box.querySelector(".enl-modo").classList.toggle("hidden", $(`#${pre}EnlSis`).value !== "asl");
+  };
+  box.addEventListener("change", pinta); pinta();
+  getInfo().then((info) => {   // con un solo sistema en el nodo, no hace falta elegirlo
+    const s = info.sistemas || {};
+    if (s.asl !== s.irlp && !$(`#${pre}EnlNodo`).value) $(`#${pre}EnlSis`).value = s.irlp ? "irlp" : "asl";
+    if (s.asl !== s.irlp) box.querySelector(".enl-sis").classList.add("hidden");
+    pinta();
+  }).catch(() => {});
+}
+function enlaceLeer(pre) {
+  if (!$(`#${pre}EnlOn`) || !$(`#${pre}EnlOn`).checked) return {};
+  const destino = $(`#${pre}EnlNodo`).value.trim();
+  if (!destino) throw new Error(LG("Escribe el nodo al que se conecta, o quita la casilla «Conectar a otro nodo»", "Type the node to connect to, or uncheck «Connect to another node»"));
+  return { sistema: $(`#${pre}EnlSis`).value, destino, modo: $(`#${pre}EnlModo`).value, desconectar: $(`#${pre}EnlDesc`).checked };
+}
 /* Por dónde sale: RF (el radio de este nodo) siempre; Net (los nodos enlazados) solo con destino «red» */
+const anNet = (a) => (a.modo === "horas" ? a.horas.some((x) => x.red) : a.destino === "red");
 const anVia = (a) => {
   // En «A estas horas» cada hora tiene su destino: Net puede ser «siempre», «solo a ciertas horas» o «nunca»
   const rojas = a.modo === "horas" ? a.horas.filter((x) => x.red).map((x) => x.h) : null;
@@ -4554,6 +4594,7 @@ function renderAnuncios() {
       <div class="an-via">${anVia(a)}</div>
       <div class="an-que">${a.tipo === "url" ? `🌐 <span translate="no" title="${esc(a.url)}">${esc(String(a.url || "").replace(/^https:\/\//, "").slice(0, 70))}</span> <span class="an-dur">${a.url_falla === "saltar" ? LG("sin respaldo", "no fallback") : LG("con respaldo", "with fallback")}</span>` : a.tipo === "tts" ? `🗣 <span translate="no">«${esc(a.texto.length > 140 ? a.texto.slice(0, 140) + "…" : a.texto)}»</span>` : `🎵 <span translate="no">${esc(a.archivo_nombre || "audio.wav")}</span>`}<span class="an-dur">${fmt(a.duracion)}</span></div>
       ${anVozDe(a) ? `<div class="meta">🎙 ${LG("Voz", "Voice")}: <span translate="no">${esc(anVozNombre(anVozDe(a)))}</span></div>` : ""}
+      ${a.enlace && a.enlace.destino ? `<div class="meta">🔗 ${LG("Conecta a", "Connects to")} <b translate="no">${esc(enlaceTxt(a.enlace))}</b>${a.enlace.desconectar === false ? "" : " " + LG("y desconecta al terminar", "and disconnects when done")}${anNet(a) ? "" : ` · <span class="warn-t">⚠ ${LG("solo cuando sale por 🌐 Net, y este anuncio sale solo por RF", "only when it goes out over 🌐 Net, and this announcement is RF only")}</span>`}</div>` : ""}
       <div class="meta">${esc(anCuandoTxt(a))}</div>
       <div class="meta">${enCola === "al_aire" ? "📡 " + LG("Al aire ahora", "On air now") : enCola ? "⏳ " + LG("Esperando canal libre", "Waiting for a clear channel")
         : a.activo && a.proximo ? LG("Próximo", "Next") + ": " + anFecha(a.proximo) + (a.proximo_red ? " · 📻🌐 RF + Net" : " · 📻 RF") : a.activo ? LG("Sin próximos turnos", "No upcoming slots") : ""}${a.creado_por ? ` · <span class="muted">${LG("creado por", "created by")} ${esc(a.creado_por)}</span>` : ""}</div>
@@ -4900,6 +4941,7 @@ async function loadAvisosTab() {
           <option value="red" ${dest === "red" ? "selected" : ""}>📻 RF + 🌐 Net — ${LG("este nodo y los enlazados (un aviso puede pedir solo RF)", "this node and the linked ones (an alert can ask for RF only)")}</option>
           <option value="local" ${dest === "local" ? "selected" : ""}>📻 RF — ${LG("solo este nodo, aunque el aviso pida la red", "this node only, even if the alert asks for the network")}</option></select>
           ${d.sin_rf ? `<small class="muted">${LG("Este nodo no tiene RF: todo sale por la red.", "This node has no RF: everything goes out over the network.")}</small>` : ""}</label>
+        ${puede ? enlaceHtml("av", d.enlace) : d.enlace && d.enlace.destino ? `<div class="meta">🔗 ${LG("Antes de cada aviso conecta a", "Before each alert it connects to")} <b translate="no">${esc(enlaceTxt(d.enlace))}</b></div>` : ""}
         ${puede ? `<div class="actions"><button type="button" class="btn sm ro" id="avEscuchar">▶ ${LG("Escuchar", "Listen")}</button><button type="button" class="btn sm primary" id="avGuardar">💾 ${LG("Guardar", "Save")}</button><span class="muted" id="avMsg"></span></div>
           <audio id="avAudio" controls class="hidden" style="width:100%;margin-top:8px"></audio>`
           : `<div class="meta muted">${LG("La voz y el destino los cambia un operador.", "An operator changes the voice and the reach.")}</div>`}
@@ -4946,10 +4988,13 @@ async function loadAvisosTab() {
       const au = $("#avAudio"); au.src = r.url; au.classList.remove("hidden"); au.play().catch(() => {}); }
     catch (e) { toast(e.message, true); } finally { busy(b, false); }
   };
+  enlaceVivo("av");
   $("#avGuardar").onclick = async () => {
+    let enlace;
+    try { enlace = enlaceLeer("av"); } catch (err) { return toast(err.message, true); }
     if ($("#avPara")) guardarPara();
     const vt = {}; d.tipos.forEach((t) => { vt[t] = voces[t] || {}; });
-    await run(() => api("api/fuente-avisos", { method: "PUT", json: Object.assign({ destino: $("#avDestino").value },
+    await run(() => api("api/fuente-avisos", { method: "PUT", json: Object.assign({ destino: $("#avDestino").value, enlace },
       $("#avPara") ? { voz: voces[""], voces_tipo: vt } : {}) }), LG("Avisos guardados", "Alerts saved"));
     if ($("#avPara")) pintarPara();
   };
@@ -5109,6 +5154,7 @@ function anuncioEditor(a, base) {
       <label class="check"><input type="radio" name="destino" value="red" ${a.destino === "red" ? "checked" : ""}> <span class="via rf on">📻 RF</span><span class="via net on">🌐 Net</span> ${LG("Este nodo y los nodos enlazados", "This node and the linked nodes")}</label>
       ${S.cfg && S.cfg.sin_rf ? `<small class="muted">ⓘ ${LG("Este nodo no tiene radio propio (Ajustes → Nodo): siempre sale por la red.", "This node has no radio of its own (Settings → Node): it always goes out over the network.")}</small>` : ""}
       <small class="muted hidden" id="anRedAviso">⚠ ${LG("Se oye en todos los nodos conectados en ese momento.", "It's heard on every node connected at that moment.")}</small>
+      ${enlaceHtml("an", a.enlace)}
       <small class="muted an-hint" id="anDondeNota" data-ver="horas">ⓘ ${LG("En «A estas horas» esto pone todas las horas igual; después cambia arriba la que deba ser distinta. También es lo que se marca primero en «Transmitir ahora».", "In «At these times» this sets every time the same; then change above the one that should be different. It's also what's preselected in «Transmit now».")}</small>
     </div>
     <p class="muted an-nota">ⓘ ${LG(`Si alguien está hablando, espera hasta ${d.espera_min} min a que se libere el canal; si no se libera, ese turno se salta y queda en la bitácora.`, `If someone is talking, it waits up to ${d.espera_min} min for the channel to clear; if it doesn't, that slot is skipped and logged.`)}</p>
@@ -5132,6 +5178,7 @@ function anuncioEditor(a, base) {
   ed.voz = Object.assign({}, anVozDe(a) || {});
   if ($("#anVozSel")) anVozPanel(ed, d);
   horaPanel($("#anHz"), f.texto, repinta, !!d.eventos);
+  enlaceVivo("an");
   const setTipo = (t) => {
     ed.tipo = t === "tts" || t === "url" ? t : "audio"; ed.pane = t;
     $$("#anTipo button").forEach((b) => b.classList.toggle("active", b.dataset.tipo === t));
@@ -5263,8 +5310,10 @@ function anuncioEditor(a, base) {
   $("#anCancel").onclick = () => { if (ed.rec) ed.rec.stop(); closeModal(); };
   f.onsubmit = async (e) => {
     e.preventDefault();
+    let enlace;
+    try { enlace = enlaceLeer("an"); } catch (err) { return toast(err.message, true); }
     const datos = {
-      nombre: f.nombre.value, tipo: ed.tipo, texto: f.texto.value, modo: ed.modo,
+      nombre: f.nombre.value, tipo: ed.tipo, texto: f.texto.value, modo: ed.modo, enlace,
       dias: $$("#anForm [data-dia].on").map((x) => x.dataset.dia).join(""), horas: ed.horas,
       cada_min: f.cada_min.value, desde_h: f.desde_h.value, hasta_h: f.hasta_h.value, una_vez: f.una_vez.value,
       vig_desde: f.vig_desde.value, vig_hasta: f.vig_hasta.value, destino: f.destino.value, activo: a.activo,

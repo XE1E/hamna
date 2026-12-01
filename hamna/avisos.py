@@ -203,9 +203,14 @@ def _decir(a, cfg, listo):
     from . import anuncios
     destino = "red" if cfg.get("sin_rf") else a["destino"]
     anuncios.emisor.start()
+    from . import links
+    try:
+        enlace = links.enlace_limpio(cfg.get("avisos_enlace") or "")
+    except ValueError:
+        enlace = {}
     return anuncios.emisor.encolar_audio({"clave": "aviso:" + a["id"], "nombre": "Aviso · " + a["id"][:60],
                                           "texto": a["texto"], "voz": voz_de(a, cfg), "tramos": True,
-                                          "al_aire": listo},
+                                          "al_aire": listo, "enlace": enlace},
                                          "aviso", destino)
 
 
