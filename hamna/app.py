@@ -2230,11 +2230,75 @@ def fuente_avisos_estado(req):
     return jsonr(avisos.info())
 
 
-@app.route("/api/fuente-avisos/probar", ("POST",), rol="admin")
+@app.route("/api/fuente-avisos")
+def fuente_avisos(req):
+    """Programación → Avisos: la fuente (la prende un administrador en Ajustes), su voz, hasta dónde llegan y lo
+    último que se dijo. La ve cualquiera con «Solo lectura»; la voz y el destino los cambia un operador."""
+    from . import avisos
+    cfg = settings.load()
+    eng = cfg.get("tts_engine") or "azure"
+    return jsonr({"on": bool(cfg.get("avisos_on")), "url": cfg.get("avisos_url") or "",
+                  "cada_min": cfg.get("avisos_cada_min"), "destino": cfg.get("avisos_destino") or "red",
+                  "enlace": _enlace_o_nada(cfg.get("avisos_enlace")),
+                  "sin_rf": bool(cfg.get("sin_rf")), "voz_avisos": anuncios.voz_limpia(cfg.get("avisos_voz") or ""),
+                  "tipos": list(dict.fromkeys(avisos.tipos_conocidos(cfg) + list(avisos.voces_tipo(cfg)))),
+                  "nombres_tipo": avisos.nombres_tipo(cfg),
+                  "voces_tipo": avisos.voces_tipo(cfg),
+                  "voz": {"motor": eng, "nombre": tts.NOMBRES.get(eng, eng), "lista": tts.configurado(eng, cfg),
+                          "ajustes": {k: cfg.get(k) for k in anuncios.VOZ_KEYS}},
+                  "info": avisos.info(), "recientes": avisos.recientes()})
+
+
+def _enlace_o_nada(v):
+    try:
+        return links.enlace_limpio(v or "")
+    except ValueError:
+        return {}
+
+
+@app.route("/api/fuente-avisos", ("PUT",), rol="operador")
+def fuente_avisos_guardar(req):
+    """La voz de los avisos ({} = la de Ajustes), la de cada tipo ({} = la de los avisos) y hasta dónde llegan."""
+    from . import avisos
+    b = req.json()
+    upd = {}
+    if "voz" in b:
+        voz = anuncios.voz_limpia(b.get("voz") or {})
+        upd["avisos_voz"] = json.dumps(voz, sort_keys=True) if voz else ""
+    if "voces_tipo" in b:
+        if not isinstance(b["voces_tipo"], dict) or len(b["voces_tipo"]) > avisos.TIPOS_MAX:
+            raise ValueError("Voces por tipo inválidas")
+        vt = {}
+        for t, v in b["voces_tipo"].items():
+            if avisos.tipo_limpio(t) != t:
+                raise ValueError("Tipo de aviso inválido: {}".format(str(t)[:40]))
+            v = anuncios.voz_limpia(v or {})
+            if v:
+                vt[t] = v
+        upd["avisos_voces_tipo"] = json.dumps(vt, sort_keys=True) if vt else ""
+    if "destino" in b:
+        if b["destino"] not in ("red", "local"):
+            raise ValueError("Destino inválido")
+        upd["avisos_destino"] = b["destino"]
+    if "enlace" in b:
+        en = links.enlace_limpio(b.get("enlace") or {})
+        upd["avisos_enlace"] = json.dumps(en, sort_keys=True) if en else ""
+    if upd:
+        settings.save(upd)
+        log.info("%s cambió la voz o el destino de los avisos: %s", req.user["usuario"], upd)
+    return ok()
+
+
+@app.route("/api/fuente-avisos/probar", ("POST",), rol="operador")
 def fuente_avisos_probar(req):
-    """Baja la lista y dice qué haría con ella, sin transmitir nada."""
+    """Baja la lista y dice qué haría con ella, sin transmitir nada. Un operador prueba la dirección guardada;
+    probar otra (antes de guardarla en Ajustes) es de administrador, como ponerla."""
     from . import avisos, textourl
-    url = textourl.validar(req.json().get("url") or settings.load().get("avisos_url") or "")
+    guardada = settings.load().get("avisos_url") or ""
+    pedida = (req.json().get("url") or "").strip()
+    if pedida and pedida != guardada and req.user.get("rol") != "admin":
+        raise HTTPError(403, "Solo un administrador prueba otra dirección")
+    url = textourl.validar(pedida or guardada)
     try:
         return ok(**avisos.probar(url, settings.load()))
     except RuntimeError as e:

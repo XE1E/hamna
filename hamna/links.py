@@ -13,6 +13,7 @@ Cada evento puede llevar una lista de acciones que corren antes de empezar
 
 Un nodo puede tener los dos sistemas; se detectan por separado.
 """
+import json
 import logging
 import os
 import re
@@ -191,10 +192,67 @@ def _irlp(a):
     return "decode {}".format(arg) if arg != "end" else "end"
 
 
-def run(a, cfg):
+def run(a, cfg, origen="Programación"):
     """Ejecuta una acción ya validada. Devuelve el comando usado."""
     a = validate(a)
     if a["sistema"] == "asl":
         node = cfg.get("node") or backends.detect_asl_node()
-        return _asl(a, node)
+        return _asl(a, node, origen)
     return _irlp(a)
+
+
+# ── Conexión temporal de un anuncio o de los avisos (issue #14) ──────────────
+# Conectar justo antes de decirlo (ya con el canal libre) y desconectar al terminar.
+# Dos cuidados: solo se deshace lo que se hizo (si ya estaba enlazado a ese nodo, no se toca)
+# y no hay «desconectar todo» (cortaría un QSO cada vez que sale un anuncio).
+def enlace_limpio(e):
+    """{sistema, destino, modo, desconectar} validado; {} = sin conexión. Acepta el JSON guardado."""
+    if isinstance(e, str):
+        try:
+            e = json.loads(e or "{}")
+        except ValueError:
+            e = {}
+    if not isinstance(e, dict) or not str(e.get("destino") or "").strip():
+        return {}
+    a = validate({"sistema": e.get("sistema") or "asl", "accion": "conectar", "destino": e.get("destino"),
+                  "modo": e.get("modo") or "transceptor"})
+    return {"sistema": a["sistema"], "destino": a["destino"], "modo": a["modo"],
+            "desconectar": e.get("desconectar", True) not in (False, 0, "0", "false")}
+
+
+def enlace_texto(e):
+    if not e:
+        return ""
+    t = "{} {}".format(e["sistema"].upper(), e["destino"])
+    if e["sistema"] == "asl" and e.get("modo") and e["modo"] != "transceptor":
+        t += " ({})".format(ASL_MODO_NOMBRE.get(e["modo"], e["modo"]))
+    return t
+
+
+def _ya(e, cfg):
+    """(ya está enlazado a ese destino, nota). En IRLP, enlazado a otro también cuenta: no se puede conectar."""
+    if e["sistema"] == "asl":
+        node = cfg.get("node") or backends.detect_asl_node()
+        return e["destino"] in _asl_enlaces(node), ""
+    from . import sessions
+    activo = str(sessions.irlp_status(cfg).get("activo") or "")
+    if activo and activo != e["destino"]:
+        return True, "IRLP ya estaba conectado a {}: no conecté a {}".format(activo, e["destino"])
+    return bool(activo), ""
+
+
+def conectar_temporal(e, cfg, origen):
+    """Conecta si hace falta. Devuelve (conectó, nota). Lanza RuntimeError si el nodo no aceptó."""
+    ya, nota = _ya(e, cfg)
+    if ya:
+        return False, nota or "ya estaba conectado a {}".format(enlace_texto(e))
+    run({"sistema": e["sistema"], "accion": "conectar", "destino": e["destino"], "modo": e["modo"]}, cfg, origen)
+    return True, "conectó a {}".format(enlace_texto(e))
+
+
+def soltar_temporal(e, cfg, origen):
+    """Deshace lo que hizo conectar_temporal (sólo ese enlace)."""
+    if not e.get("desconectar", True):
+        return ""
+    accion = "desconectar" if e["sistema"] == "asl" else "desconectar_todo"   # IRLP solo tiene un enlace
+    return run({"sistema": e["sistema"], "accion": accion, "destino": e["destino"]}, cfg, origen)
