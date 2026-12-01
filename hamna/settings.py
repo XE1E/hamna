@@ -89,6 +89,7 @@ DEFAULTS = {
     "tg_on_section": False,
     "tg_on_backup": True,
     "tg_on_anuncio": False,       # un anuncio se saltó o falló (anuncios._anotar)
+    "dias_sin_tx": "",            # días sin transmisión del nodo (AAAA-MM-DD, coma); solo eventos (engine.dias_nodo)
     "tg_on_health": True,
     "tg_on_collab": True,
     "tg_bot_on": True,
