@@ -1002,6 +1002,14 @@ body.rol-lectura .fav-tab { pointer-events: auto; }
 .switch span::before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; border-radius: 50%; background: #fff; transition: transform .15s; }
 .switch input:checked + span { background: var(--ok); }
 .switch input:checked + span::before { transform: translateX(18px); }
+/* Programación → Avisos: mismas piezas que Anuncios (an-next, an-card, an-logwrap) */
+.av-cards .an-card > label { display: block; margin-top: 10px; }
+.av-cards .an-card h3 { white-space: normal; }
+/* Conexión temporal de un anuncio o de los avisos (#14) */
+.enl { margin-top: 10px; }
+.enl-campos { margin: 4px 0 0 26px; }
+.enl-campos small { display: block; margin-top: 4px; }
+.an-logwrap .an-log-row .when { font-size: .88rem; font-weight: 400; letter-spacing: 0; }
 .an-logwrap { margin-top: 18px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 18px; }
 .an-logwrap summary { cursor: pointer; font-weight: 700; }
 .an-log-row { display: grid; grid-template-columns: 130px minmax(0, 1fr) auto; gap: 4px 12px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: .88rem; }

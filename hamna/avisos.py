@@ -1,15 +1,21 @@
 """
-HAMNA Web — fuente de avisos (Ajustes → Voz → Fuente de avisos).
+HAMNA Web — fuente de avisos (Ajustes → Voz → Fuente de avisos, y Programación → Avisos).
 
 Un servidor publica una lista de avisos cortos, ya escritos para la voz, en JSON (contrato propuesto por XE1E,
 versión 1):
 
   {"version": 1,
+   "tipos": [{"id": "espacial", "nombre": "Clima espacial"}],   opcional: los tipos que puede mandar este servidor,
+                                                        con su nombre para mostrar (hasta 20). Con él, HAMNA los
+                                                        conoce desde la primera revisión, aunque no haya llegado
+                                                        un aviso de cada uno
    "avisos": [{"id": "R3-2026-11-27T1405Z",            único; un aviso nuevo es un id que no se ha dicho
                "texto": "Aviso de clima espacial…",     lo que se dice (pasa por el diccionario de pronunciación)
                "vence": "2026-11-27T15:05:00Z",         UTC; pasado vence ya no sale
                "destino": "red",                        red (nodo y enlazados) | local (solo el radio); opcional.
                                                         Manda el ajuste de aquí: si está en local, todo sale local
+               "tipo": "satelites",                     opcional: a-z, 0-9, _ y - (hasta 30). Cada tipo que llega se
+                                                        anota y en Programación → Avisos se le puede dar su voz
                "repetir": {"veces": 2, "cada_min": 60}  opcional: cuántas veces y cada cuánto (de fábrica, una vez)
              }]}
 
@@ -24,12 +30,15 @@ vuelta. Lo ya dicho se guarda en avisos_estado.json, en la carpeta de datos: sob
 el aviso vence.
 
 Seguridad: la misma que el texto desde una dirección (textourl.bajar_json): solo https, sin direcciones de la red
-local, los dominios permitidos de Ajustes → Voz, 10 s y 64 KB. Solo un administrador pone la dirección.
+local, los dominios permitidos de Ajustes → Voz, 10 s y 64 KB. Solo un administrador prende la fuente y pone la
+dirección (Ajustes → Voz); la voz de los avisos y hasta dónde llegan los cambia un operador en Programación → Avisos
+(avisos_voz, avisos_destino).
 """
 import datetime as dt
 import json
 import logging
 import os
+import re
 import threading
 import time
 
@@ -41,6 +50,74 @@ CADA_MIN_RANGO = (1, 60)
 VECES_MAX = 10
 TEXTO_MAX = 2000
 ID_MAX = 120
+TIPOS_MAX = 20                      # tipos distintos que se recuerdan (los de la lista; más ya sería un error del servidor)
+_TIPO_RX = re.compile(r"^[a-z0-9_-]{1,30}$")
+
+
+def tipo_limpio(v):
+    """El tipo de un aviso, o "" si no trae o no es válido."""
+    t = str(v or "").strip().lower()
+    return t if _TIPO_RX.match(t) else ""
+
+
+def tipos_conocidos(cfg):
+    return [t for t in (cfg.get("avisos_tipos") or "").split(",") if tipo_limpio(t)]
+
+
+def catalogo(datos):
+    """El catálogo opcional «tipos» de la lista: {tipo: nombre}. Lo que no se entienda se ignora."""
+    out = {}
+    for x in (datos.get("tipos") if isinstance(datos, dict) and isinstance(datos.get("tipos"), list) else [])[:TIPOS_MAX]:
+        if not isinstance(x, dict):
+            continue
+        t = tipo_limpio(x.get("id"))
+        nombre = " ".join(str(x.get("nombre") or "").split())[:60]     # la página lo escapa al mostrarlo
+        if t:
+            out[t] = nombre or t
+    return out
+
+
+def nombres_tipo(cfg):
+    try:
+        d = json.loads(cfg.get("avisos_tipos_nombres") or "{}")
+    except ValueError:
+        return {}
+    return {t: str(n) for t, n in d.items() if tipo_limpio(t) == t} if isinstance(d, dict) else {}
+
+
+def voces_tipo(cfg):
+    """{tipo: voz} de Ajustes (avisos_voces_tipo); lo que no se entienda se ignora."""
+    try:
+        d = json.loads(cfg.get("avisos_voces_tipo") or "{}")
+    except ValueError:
+        return {}
+    return {t: v for t, v in d.items() if tipo_limpio(t) == t and isinstance(v, dict) and v.get("azure_voice")} \
+        if isinstance(d, dict) else {}
+
+
+def voz_de(a, cfg):
+    """La voz con que sale un aviso: la de su tipo, si no la de los avisos, si no None (la de Ajustes)."""
+    v = voces_tipo(cfg).get(a.get("tipo") or "")
+    if v:
+        return json.dumps(v, sort_keys=True)
+    return cfg.get("avisos_voz") or None
+
+
+def _anotar_tipos(buenos, cfg, cat=None):
+    """Se recuerdan los tipos que llegan (los del catálogo y los de los avisos) y sus nombres, para que en
+    Programación → Avisos se les pueda dar voz."""
+    cat = cat or {}
+    conocidos = tipos_conocidos(cfg)
+    nuevos = [t for t in dict.fromkeys(list(cat) + [a["tipo"] for a in buenos if a["tipo"]]) if t not in conocidos]
+    upd = {}
+    if nuevos and len(conocidos) < TIPOS_MAX:
+        upd["avisos_tipos"] = ",".join((conocidos + nuevos)[:TIPOS_MAX])
+        log.info("Fuente de avisos: tipos nuevos %s", ", ".join(nuevos))
+    nombres = nombres_tipo(cfg)
+    if cat and any(nombres.get(t) != n for t, n in cat.items()):
+        upd["avisos_tipos_nombres"] = json.dumps(dict(nombres, **cat), ensure_ascii=False, sort_keys=True)
+    if upd:
+        settings.save(upd)
 
 _lock = threading.Lock()
 _lock_estado = threading.Lock()     # avisos_estado.json: lo tocan el hilo de los avisos y el de los anuncios
@@ -103,7 +180,7 @@ def revisar_lista(datos, cfg, ahora=None):
             malos.append({"n": i, "id": aid[:ID_MAX], "motivo": motivo})
             continue
         rep = a.get("repetir") if isinstance(a.get("repetir"), dict) else {}
-        buenos.append({"id": aid, "texto": texto, "vence": vence,
+        buenos.append({"id": aid, "texto": texto, "vence": vence, "tipo": tipo_limpio(a.get("tipo")),
                        "destino": "local" if solo_local or a.get("destino") == "local" else "red",
                        "veces": _entero(rep.get("veces"), 1, 1, VECES_MAX),
                        "cada_min": _entero(rep.get("cada_min"), 30, 1, 1440)})
@@ -126,8 +203,14 @@ def _decir(a, cfg, listo):
     from . import anuncios
     destino = "red" if cfg.get("sin_rf") else a["destino"]
     anuncios.emisor.start()
+    from . import links
+    try:
+        enlace = links.enlace_limpio(cfg.get("avisos_enlace") or "")
+    except ValueError:
+        enlace = {}
     return anuncios.emisor.encolar_audio({"clave": "aviso:" + a["id"], "nombre": "Aviso · " + a["id"][:60],
-                                          "texto": a["texto"], "voz": None, "tramos": True, "al_aire": listo},
+                                          "texto": a["texto"], "voz": voz_de(a, cfg), "tramos": True,
+                                          "al_aire": listo, "enlace": enlace},
                                          "aviso", destino)
 
 
@@ -147,6 +230,7 @@ def revisar(cfg=None, ahora=None, decir=_decir):
             _info.update(ultimo=hora, resultado="error: {}".format(e)[:200])
         return 0
     buenos, malos = revisar_lista(datos, cfg, ahora)
+    _anotar_tipos(buenos, cfg, catalogo(datos))
     for m in malos:
         log.info("Fuente de avisos: descarto el aviso %s (%s)", m.get("id") or m["n"], m["motivo"])
     with _lock_estado:
@@ -203,9 +287,9 @@ def probar(url, cfg):
         return {"estado": "vacio", "nota": str(e), "avisos": [], "descartados": []}
     buenos, malos = revisar_lista(datos, cfg)
     estado = _cargar_estado()
-    return {"estado": "ok", "nota": "{} aviso{} vigente{}".format(len(buenos), "" if len(buenos) == 1 else "s",
+    return {"estado": "ok", "tipos": [{"id": t, "nombre": n} for t, n in catalogo(datos).items()], "nota": "{} aviso{} vigente{}".format(len(buenos), "" if len(buenos) == 1 else "s",
                                                                   "" if len(buenos) == 1 else "s"),
-            "avisos": [{"id": a["id"], "texto": a["texto"], "vence": a["vence"].strftime("%Y-%m-%d %H:%M") + " UTC",
+            "avisos": [{"id": a["id"], "tipo": a["tipo"], "texto": a["texto"], "vence": a["vence"].strftime("%Y-%m-%d %H:%M") + " UTC",
                         "destino": a["destino"], "veces": a["veces"], "cada_min": a["cada_min"],
                         "dichos": (estado.get(a["id"]) or {}).get("veces", 0)} for a in buenos],
             "descartados": malos}
@@ -214,4 +298,11 @@ def probar(url, cfg):
 def info():
     with _lock:
         return dict(_info)
+
+
+def recientes(limite=20):
+    """Los últimos avisos de la fuente en la bitácora de los anuncios (salió, se saltó o falló)."""
+    from . import db
+    return db.rows("SELECT nombre, cuando, estado, detalle FROM anuncios_bitacora WHERE anuncio_id=0 AND nombre LIKE ? "
+                   "ORDER BY id DESC LIMIT ?", ("Aviso · %", limite))
 
