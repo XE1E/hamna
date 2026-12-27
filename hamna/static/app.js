@@ -6560,7 +6560,6 @@ function airMini(on) {
   const bar = $("#onair"), b = $("#airTog");
   bar.classList.toggle("mini", on);
   document.body.classList.toggle("air-mini", on);
-  b.textContent = on ? "▴" : "▾";
   b.setAttribute("aria-expanded", on ? "false" : "true");
   b.title = on ? LG("Mostrar los controles", "Show the controls") : LG("Ocultar los controles", "Hide the controls");
 }
