@@ -439,6 +439,8 @@ async function poll() {
   }
   schedulePoll();
   const live = s.on_air;
+  airMiniPoll(!!live);
+  $("#onair").classList.toggle("on", !!live);
   $("#onair").classList.toggle("live", live && s.state === "tx");
   $("#brandDot").classList.toggle("live", live && s.state === "tx");
   $("#topDot").classList.toggle("live", live && s.state === "tx");
@@ -550,7 +552,7 @@ function renderProg() {
   $("#nextCard").classList.add("hidden");
   tickProg();
 }
-/* Días sin transmisión del nodo: ningún evento sale esos días (también los de «una sola vez»); los anuncios sí */
+/* Días sin transmisión del nodo: ningún evento sale esos días (también los de «una sola vez»), ni los anuncios (salvo «sale también») ni los avisos */
 async function renderDiasNodo() {
   const box = $("#diasNodo"); if (!box) return;
   let d; try { d = await api("api/dias-sin-tx"); } catch { box.innerHTML = ""; return; }
@@ -564,8 +566,8 @@ async function renderDiasNodo() {
 function diasNodoForm(inicial) {
   let dias = inicial.slice();
   openModal(LG("Días sin transmisión del nodo", "Node days off"), `<form id="dnForm">
-    <p class="muted" style="margin:0 0 10px">${LG("Ningún evento sale esos días, tampoco los programados «una sola vez», y no cuentan para la numeración. Los anuncios y la fuente de avisos sí salen. Agrégalos antes de que pasen: un día que ya pasó cambia la numeración de lo que salió ese día.",
-      "No event goes out on those days, not even the ones scheduled «once», and they don't count for the numbering. Announcements and the alerts source still go out. Add them before they come: a past day changes the numbering of what went out that day.")}</p>
+    <p class="muted" style="margin:0 0 10px">${LG("Ningún evento sale esos días, tampoco los programados «una sola vez», y no cuentan para la numeración. Tampoco salen los anuncios (salvo los que digan «Salir también en los días sin transmisión») ni la fuente de avisos. Agrégalos antes de que pasen: un día que ya pasó cambia la numeración de lo que salió ese día.",
+      "No event goes out on those days, not even the ones scheduled «once», and they don't count for the numbering. Announcements don't go out either (except those marked «Also go out on the node's days off»), nor the alerts source. Add them before they come: a past day changes the numbering of what went out that day.")}</p>
     <div class="row gap"><input type="date" id="dnDia"><button type="button" class="btn sm" id="dnAdd">＋ ${LG("Agregar", "Add")}</button></div>
     <div class="row gap wrap" id="dnList" style="margin-top:10px"></div>
     <div class="modal-actions"><button type="button" class="btn" onclick="closeModal()">${LG("Cancelar", "Cancel")}</button><button class="btn primary">${LG("Guardar", "Save")}</button></div></form>`);
@@ -3903,8 +3905,39 @@ async function loadHist(force) {
     $("#histList").innerHTML = `<p class="empty">${esc(e.message)}</p>`;
   }
 }
+/* #21: el panel se puede colapsar (se recuerda en este navegador) y colapsado dice un resumen de hoy */
+function histColapsado() { try { return localStorage.getItem("hamna.histCol") === "1"; } catch { return false; } }
+function histAplicar() {
+  const col = histColapsado();
+  $("#histWrap").classList.toggle("collapsed", col);
+  $("#histTog").setAttribute("aria-expanded", col ? "false" : "true");
+  $("#histTog").title = col ? LG("Mostrar el historial", "Show the history") : LG("Ocultar el historial", "Hide the history");
+}
+function histResumen() {
+  const d = S.hist, el = $("#histRes"); if (!el) return;
+  if (!d) { el.textContent = ""; return; }
+  const hoy = d.ahora.slice(0, 10);
+  let con = 0, mal = 0, act = 0;
+  for (const c of d.conexiones) {
+    if (c.estado === "activa") act++;
+    if ((c.hora_inicio || "").slice(0, 10) !== hoy) continue;
+    if (c.estado === "fallida") mal++; else con++;
+  }
+  const p = (n, s, pl) => n + " " + (n === 1 ? s : pl);
+  const partes = [LG("Hoy", "Today") + ": " + p(con, LG("conexión", "connection"), LG("conexiones", "connections"))];
+  if (mal) partes.push(p(mal, LG("fallida", "failed"), LG("fallidas", "failed")));
+  if (act) partes.push(p(act, LG("conectado ahora", "connected now"), LG("conectados ahora", "connected now")));
+  el.textContent = partes.join(" · ");
+  el.classList.toggle("bad", mal > 0);
+}
+$("#histTog").onclick = () => {
+  try { localStorage.setItem("hamna.histCol", histColapsado() ? "0" : "1"); } catch {}
+  histAplicar();
+};
+histAplicar();
 function renderHist() {
   const d = S.hist; if (!d) return;
+  histResumen();
   const filtro = $("#histFiltro").value;
   const ev = [];
   for (const c of d.conexiones) {
@@ -5275,7 +5308,7 @@ function renderAnuncios() {
       <div class="an-que">${a.tipo === "url" ? `🌐 <span translate="no" title="${esc(a.url)}">${esc(String(a.url || "").replace(/^https:\/\//, "").slice(0, 70))}</span> <span class="an-dur">${a.url_falla === "saltar" ? LG("sin respaldo", "no fallback") : LG("con respaldo", "with fallback")}</span>` : a.tipo === "tts" ? `🗣 <span translate="no">«${esc(a.texto.length > 140 ? a.texto.slice(0, 140) + "…" : a.texto)}»</span>` : `🎵 <span translate="no">${esc(a.archivo_nombre || "audio.wav")}</span>`}<span class="an-dur">${fmt(a.duracion)}</span></div>
       ${anVozDe(a) ? `<div class="meta">🎙 ${LG("Voz", "Voice")}: <span translate="no">${esc(anVozNombre(anVozDe(a)))}</span></div>` : ""}
       ${a.enlace && a.enlace.destino ? `<div class="meta">🔗 ${LG("Conecta a", "Connects to")} <b translate="no">${esc(enlaceTxt(a.enlace))}</b>${a.enlace.desconectar === false ? "" : " " + LG("y desconecta al terminar", "and disconnects when done")}${anNet(a) ? "" : ` · <span class="warn-t">⚠ ${LG("solo cuando sale por 🌐 Net, y este anuncio sale solo por RF", "only when it goes out over 🌐 Net, and this announcement is RF only")}</span>`}</div>` : ""}
-      <div class="meta">${esc(anCuandoTxt(a))}</div>
+      <div class="meta">${esc(anCuandoTxt(a))}${a.en_dias_sin_tx && a.modo !== "evento" ? ` · <span class="muted">🚫 ${LG("sale también en días sin transmisión", "also on days off")}</span>` : ""}</div>
       <div class="meta">${enCola === "al_aire" ? "📡 " + LG("Al aire ahora", "On air now") : enCola ? "⏳ " + LG("Esperando canal libre", "Waiting for a clear channel")
         : a.activo && a.proximo ? LG("Próximo", "Next") + ": " + anFecha(a.proximo) + (a.proximo_red ? " · 📻🌐 RF + Net" : " · 📻 RF") : a.activo ? LG("Sin próximos turnos", "No upcoming slots") : ""}${a.creado_por ? ` · <span class="muted">${LG("creado por", "created by")} ${esc(a.creado_por)}</span>` : ""}</div>
       <div class="meta muted">${ult}</div>
@@ -5828,6 +5861,8 @@ function anuncioEditor(a, base) {
       <div data-ver="una"><input type="datetime-local" name="una_vez" value="${esc((a.una_vez || "").replace(" ", "T"))}"></div>
       <details class="an-vig" ${a.vig_desde || a.vig_hasta ? "open" : ""} data-ver="horas cada"><summary>${LG("Vigencia (opcional)", "Valid dates (optional)")}</summary>
         <div class="row gap wrap">${LG("desde", "from")} <input type="date" name="vig_desde" value="${esc(a.vig_desde)}"> ${LG("hasta", "to")} <input type="date" name="vig_hasta" value="${esc(a.vig_hasta)}"></div></details>
+      <label class="check" data-ver="horas cada una"><input type="checkbox" name="en_dias_sin_tx" ${a.en_dias_sin_tx ? "checked" : ""}> ${LG("Salir también en los días sin transmisión del nodo", "Also go out on the node's days off")}</label>
+      <small class="muted an-hint" data-ver="horas cada una">ⓘ ${LG("Apagado, este anuncio calla esos días, igual que los eventos (por ejemplo, una invitación a la clase). Préndelo para lo que sí debe salir, como una felicitación.", "When off, this announcement stays silent on those days, like the events (an invitation to tonight's class, say). Turn it on for what should still go out, like a holiday greeting.")}</small>
     </div>
     <div class="an-sec"><b>${LG("Dónde", "Where")}</b>
       <label class="check"><input type="radio" name="destino" value="local" ${a.destino !== "red" ? "checked" : ""} ${S.cfg && S.cfg.sin_rf ? "disabled" : ""}> <span class="via rf on">📻 RF</span> ${LG("Solo este nodo (el radio local)", "This node only (the local radio)")}</label>
@@ -5997,6 +6032,7 @@ function anuncioEditor(a, base) {
       dias: $$("#anForm [data-dia].on").map((x) => x.dataset.dia).join(""), horas: ed.horas,
       cada_min: f.cada_min.value, desde_h: f.desde_h.value, hasta_h: f.hasta_h.value, una_vez: f.una_vez.value,
       vig_desde: f.vig_desde.value, vig_hasta: f.vig_hasta.value, destino: f.destino.value, activo: a.activo,
+      en_dias_sin_tx: f.en_dias_sin_tx.checked,
       evento_id: f.evento_id ? f.evento_id.value : 0, antes: ed.antes, voz: anVozDatos(ed),
       url: f.url ? f.url.value.trim() : "", url_falla: f.url_falla ? f.url_falla.value : "respaldo",
     };
@@ -6515,3 +6551,38 @@ function pzForm(p) {
     closeModal(); toast(LG("Pausa guardada", "Pause saved")); S.pzAbierto = true; pzUlt = Date.now(); pzRender();
   };
 }
+
+/* ── Barra AL AIRE colapsable (#22) ──
+   Colapsada es una tira con el estado («FUERA DEL AIRE» o «AL AIRE · evento»); se recuerda en este navegador.
+   Cuando algo empieza a salir se despliega sola, y al terminar vuelve a colapsarse si así estaba. */
+function airPref() { try { return localStorage.getItem("hamna.airMini") === "1"; } catch { return false; } }
+function airMini(on) {
+  const bar = $("#onair"), b = $("#airTog");
+  bar.classList.toggle("mini", on);
+  document.body.classList.toggle("air-mini", on);
+  b.textContent = on ? "▴" : "▾";
+  b.setAttribute("aria-expanded", on ? "false" : "true");
+  b.title = on ? LG("Mostrar los controles", "Show the controls") : LG("Ocultar los controles", "Hide the controls");
+}
+function airMiniPoll(live) {
+  if (live && S.airLive === false || live && S.airLive === undefined) {
+    if (airPref()) { S.airAuto = true; airMini(false); }   // empezó algo: a la mano los controles
+  } else if (!live && S.airLive && S.airAuto) {
+    S.airAuto = false; airMini(airPref());                  // terminó: como lo habías dejado
+  }
+  S.airLive = live;
+}
+$("#airTog").addEventListener("click", (e) => {
+  e.stopPropagation();
+  const mini = !$("#onair").classList.contains("mini");
+  try { localStorage.setItem("hamna.airMini", mini ? "1" : "0"); } catch {}
+  S.airAuto = false;
+  airMini(mini);
+});
+$("#onair").addEventListener("click", (e) => {      // colapsada, tocar la tira la despliega
+  if (!$("#onair").classList.contains("mini") || e.target.closest("button:not(#airTog)")) return;
+  try { localStorage.setItem("hamna.airMini", "0"); } catch {}
+  S.airAuto = false;
+  airMini(false);
+});
+airMini(airPref());

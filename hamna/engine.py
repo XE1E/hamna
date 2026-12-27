@@ -592,7 +592,7 @@ class Engine:
     def sin_dias(row):
         """Los días en que esa programación no sale (set de date): los suyos y los del nodo (Programación →
         Días sin transmisión del nodo), que valen para todos los eventos, también los de «una sola vez».
-        Los anuncios no los usan: salen aunque sea un día sin transmisión."""
+        Los del nodo también callan los anuncios (anuncios._turnos_del_dia, salvo «sale también») y los avisos."""
         return _fechas(row.get("sin_dias")) | dias_nodo()
 
     @staticmethod

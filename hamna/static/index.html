@@ -228,8 +228,8 @@
       </div>
       <div class="panel" id="histWrap">
         <div class="panel-head">
-          <h2>Historial de conexiones</h2>
-          <div class="row gap">
+          <h2 class="hist-h"><button type="button" class="hist-tog" id="histTog" aria-expanded="true" aria-controls="histList"><span class="hist-arr" aria-hidden="true">▾</span>Historial de conexiones</button><small class="muted hist-res" id="histRes"></small></h2>
+          <div class="row gap hist-filtros">
             <select id="histDias" title="Periodo"><option value="1">Últimas 24 horas</option><option value="7">Últimos 7 días</option><option value="30">Últimos 30 días</option></select>
             <select id="histFiltro" title="Mostrar"><option value="">Todo</option><option value="fallida">Solo intentos fallidos</option><option value="IN">Solo entrantes</option><option value="OUT">Solo salientes</option></select>
           </div>
@@ -726,6 +726,7 @@
 
   <!-- Barra AL AIRE -->
   <footer class="onair" id="onair">
+    <button type="button" class="onair-tog" id="airTog" aria-expanded="true" aria-controls="onair" title="Ocultar los controles">▾</button>
     <div class="onair-state"><span class="pill" id="airPill">FUERA DEL AIRE</span><div class="air-sub"><span id="airCountdown" class="countdown"></span><button class="btn icon live-btn hidden" id="btnLive" title="Escuchar el nodo en vivo" aria-label="Escuchar el nodo en vivo"><span class="live-ico">🔊</span></button></div><button type="button" class="rec-info hidden" id="recInfo" title="Ver las grabaciones"></button></div>
     <div class="onair-main">
       <div class="onair-title"><b id="airEvento">—</b><span id="airSeccion" class="muted"></span></div>

@@ -282,6 +282,9 @@ def tick(now=None):
     from . import pausas
     if pausas.activa("alertas"):         # en pausa: los avisos esperan (salen en la vuelta después de la pausa)
         return
+    from .engine import dias_nodo
+    if dt.date.today() in dias_nodo():   # día sin transmisión del nodo: tampoco salen avisos (#23); lo que no venza sale al otro día
+        return
     cada = _entero(cfg.get("avisos_cada_min"), 5, *CADA_MIN_RANGO) * 60
     t = time.time()
     if t - _hilo["ultima"] < cada or (_hilo["t"] and _hilo["t"].is_alive()):

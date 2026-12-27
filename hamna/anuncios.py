@@ -243,6 +243,8 @@ def init():
             c.execute("ALTER TABLE anuncios ADD COLUMN enlace TEXT NOT NULL DEFAULT ''")
         if "reintento" not in cols:                 # falló y se vuelve a intentar (JSON, _reprogramar); vacío = nada pendiente
             c.execute("ALTER TABLE anuncios ADD COLUMN reintento TEXT NOT NULL DEFAULT ''")
+        if "en_dias_sin_tx" not in cols:            # 1 = sale también en los días sin transmisión del nodo (#23)
+            c.execute("ALTER TABLE anuncios ADD COLUMN en_dias_sin_tx INTEGER NOT NULL DEFAULT 0")
 
 
 def _ahora():
@@ -314,6 +316,12 @@ MODOS = ("horas", "cada", "una") + (("evento",) if EVENTOS else ())
 
 
 # ── Cuándo toca ──────────────────────────────────────────────────────────────
+def dia_sin_tx(dia):
+    """¿Es un día sin transmisión del nodo (Programación → Días sin transmisión del nodo)?"""
+    from .engine import dias_nodo
+    return dia in dias_nodo()
+
+
 def _vigente(a, fecha):
     f = fecha.strftime("%Y-%m-%d")
     return (not a["vig_desde"] or f >= a["vig_desde"]) and (not a["vig_hasta"] or f <= a["vig_hasta"])
@@ -325,9 +333,11 @@ def _turnos_del_dia(a, dia):
     hora tiene su propio destino; en los demás modos vale el del anuncio."""
     red = a["destino"] == "red"
     if a["modo"] == "evento":
-        return _turnos_evento(a, dia)
+        return _turnos_evento(a, dia)       # el evento ya no ocurre en los días sin transmisión
     if not _vigente(a, dia):
         return []
+    if not a.get("en_dias_sin_tx") and dia_sin_tx(dia):
+        return []                           # como los eventos, salvo que el anuncio diga que sale también (#23)
     if a["modo"] == "una":
         try:
             t = dt.datetime.strptime(a["una_vez"], "%Y-%m-%d %H:%M")
@@ -403,6 +413,7 @@ def _fila(r):
     except (TypeError, ValueError):
         a["antes"] = []
     a["activo"] = bool(a["activo"])
+    a["en_dias_sin_tx"] = bool(a.get("en_dias_sin_tx"))
     try:
         a["enlace"] = links.enlace_limpio(a.get("enlace") or "")
     except ValueError:
@@ -498,6 +509,7 @@ def _limpio(d, actual=None):
     if a["vig_desde"] and a["vig_hasta"] and a["vig_hasta"] < a["vig_desde"]:
         raise ValueError("La vigencia termina antes de empezar")
     a["destino"] = "red" if d.get("destino") == "red" else "local"
+    a["en_dias_sin_tx"] = 1 if d.get("en_dias_sin_tx") in (True, 1, "1", "true", "on") else 0
     en = links.enlace_limpio(d.get("enlace") or {})
     a["enlace"] = json.dumps(en, sort_keys=True) if en else ""
     a["activo"] = 1 if d.get("activo", actual.get("activo", True)) not in (False, 0, "0", "false") else 0

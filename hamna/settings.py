@@ -102,7 +102,7 @@ DEFAULTS = {
     "cxa_frase_entrante": "", "cxa_frase_saliente": "", "cxa_frase_desconexion": "",   # vacío = la de fábrica
     "ct_silencio_antes": "",      # linkunkeyct que había antes de «Silenciar todos» (para regresarlo)
     "cxa_telem_antes": "",        # lo que tenía telemdefault antes de que HAMNA lo apagara
-    "dias_sin_tx": "",            # días sin transmisión del nodo (AAAA-MM-DD, coma); solo eventos (engine.dias_nodo)
+    "dias_sin_tx": "",            # días sin transmisión del nodo (AAAA-MM-DD, coma); eventos, anuncios y avisos (engine.dias_nodo)
     "tg_on_health": True,
     "tg_on_collab": True,
     "tg_bot_on": True,
